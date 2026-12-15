@@ -1,0 +1,39 @@
+(** Shared helpers for the test executables. *)
+
+val with_tmp_dir : (string -> 'a) -> 'a
+(** Runs the function with a fresh directory (a realpath) and removes the
+    directory afterward, also when the function raises. *)
+
+val rm_rf : string -> unit
+(** Removes a tree without following symlinks. Missing paths are fine. *)
+
+val mkdir_p : string -> unit
+
+val write_file : string -> string -> unit
+(** Creates parent directories as needed. *)
+
+val read_file : string -> string
+
+val exists : string -> bool
+(** [lstat]-based, so a dangling symlink exists. *)
+
+type io = { out : Buffer.t; err : Buffer.t }
+
+val lines : Buffer.t -> string list
+(** The buffer split into lines, without the trailing empty line. *)
+
+val ctx :
+  ?env:(string * string) list ->
+  ?now:float ->
+  ?stdin_tty:bool ->
+  ?stdout_tty:bool ->
+  ?input:string list ->
+  ?argv:string list ->
+  ?self_exe:string ->
+  cwd:string ->
+  home:string ->
+  unit ->
+  Lib.Ctx.t * io
+(** A fake context. [env] is the only environment: nothing leaks from the real
+    process. [now] defaults to 1_700_000_000. [input] feeds [read_line] one line
+    per call, then [None]. [argv] defaults to [["ddf"]]. *)

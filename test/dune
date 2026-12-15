@@ -1,8 +1,18 @@
-(executable
- (name test)
- (libraries eio_main alcotest lib))
-
-(rule
- (alias runtest)
- (action
-  (run %{dep:test.exe})))
+(tests
+ (names
+  test_ids
+  test_paths
+  test_prompt
+  test_events
+  test_ledger
+  test_store
+  test_guard
+  test_render
+  test_cli
+  test_discard
+  test_restore
+  test_list
+  test_purge
+  test_gc)
+ (package test)
+ (libraries lib test_support alcotest unix))

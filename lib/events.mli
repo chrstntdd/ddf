@@ -1,0 +1,54 @@
+(** The append-only event log in a store's [ddf.db]. Rows are never updated or
+    deleted. See the spec's Event log section for the schema. *)
+
+type kind =
+  | Discarded
+  | Discard_failed
+  | Restored
+  | Restore_failed
+  | Purged
+  | Observed_expired
+  | Gc_ran
+
+val kind_to_string : kind -> string
+(** The value stored in the [kind] column, such as ["discard_failed"]. *)
+
+val kind_of_string : string -> kind option
+
+type draft = {
+  ts : float;
+  op_id : Ids.t;
+  item_id : Ids.t option;
+  kind : kind;
+  src : string option;
+  dest : string option;
+  actor : string;
+  cwd : string;
+  argv : string;
+  detail : string option;
+}
+(** An event before it is written. *)
+
+type t = { seq : int; event : draft }
+(** A stored event. [seq] gives the total order. *)
+
+type db
+
+val open_db : string -> (db, string) result
+(** Opens or creates the database file. Creates the schema when missing, turns
+    on WAL mode, sets [busy_timeout] to 5000 ms, and sets [user_version] to 1.
+    The parent directory must exist. *)
+
+val close : db -> unit
+
+val with_db : string -> (db -> 'a) -> ('a, string) result
+(** Opens the database, runs the function, and closes the database, also when
+    the function raises. *)
+
+val append : db -> draft -> (unit, string) result
+
+val all : db -> t list
+(** Every event, ordered by [seq]. *)
+
+val last_gc : db -> float option
+(** The [ts] of the newest [Gc_ran] event. *)

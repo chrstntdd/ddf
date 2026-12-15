@@ -1,6 +1,4 @@
 (library
  (name lib)
  (package lib)
- (preprocess
-  (pps serde_derive))
- (libraries eio_main serde serde_derive serde_json yojson sqlite3))
+ (libraries unix sqlite3 cmdliner))

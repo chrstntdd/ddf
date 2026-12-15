@@ -2,4 +2,4 @@
  (package ddf)
  (name ddf)
  (public_name ddf)
- (libraries lib eio_main cmdliner))
+ (libraries lib))

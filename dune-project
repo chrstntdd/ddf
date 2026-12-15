@@ -19,21 +19,22 @@
  (name lib)
  (synopsis "utils for `ddf` cli")
  (description "Library functions to support `ddf` cli")
- (depends eio_main serde serde_derive serde_json))
+ (depends
+  (ocaml (>= 5.1))
+  sqlite3
+  (cmdliner (>= 2.0.0))))
 
 (package
  (name ddf)
  (synopsis "discard directories fast")
  (description
-  "cli to `mv` directories and files to os tmpdir for quick cleanup")
- (depends eio_main cmdliner lib))
+  "cli to `mv` directories and files to a graveyard for quick cleanup and undo")
+ (depends lib))
 
 (package
  (name test)
  (allow_empty)
  (depends
-  eio_main
-  cmdliner
   lib
   (alcotest :with-test)))
 

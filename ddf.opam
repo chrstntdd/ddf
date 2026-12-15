@@ -2,7 +2,7 @@
 opam-version: "2.0"
 synopsis: "discard directories fast"
 description:
-  "cli to `mv` directories and files to os tmpdir for quick cleanup"
+  "cli to `mv` directories and files to a graveyard for quick cleanup and undo"
 maintainer: ["Christian Todd"]
 authors: ["Christian Todd"]
 license: "MIT"
@@ -11,8 +11,6 @@ doc: "https://url/to/documentation"
 bug-reports: "https://github.com/chrstntdd/ddf/issues"
 depends: [
   "dune" {>= "3.15"}
-  "eio_main"
-  "cmdliner"
   "lib"
   "odoc" {with-doc}
 ]
