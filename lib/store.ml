@@ -84,7 +84,7 @@ let readable ctx =
            []
 
 let rec mkdir_p dir =
-  try Unix.mkdir dir 0o755 with
+  try Unix.mkdir dir 0o700 with
   | Unix.Unix_error (Unix.EEXIST, _, _) when Sys.is_directory dir -> ()
   | Unix.Unix_error (Unix.ENOENT, _, _) ->
       mkdir_p (Filename.dirname dir);
