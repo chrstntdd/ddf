@@ -349,6 +349,17 @@ let test_missing_parents_are_created_and_reported () =
             e.event.detail
       | _ -> Alcotest.fail "expected one restored event")
 
+let test_restore_by_path_works_when_parents_are_gone () =
+  with_fixture (fun fx ->
+      let src = in_work fx "x/y/z.txt" in
+      ignore (discard ~root:fx.root ~op:op_a ~item:(item 1) ~src (File "z"));
+      let r = restore fx [ "x/y/z.txt" ] in
+      check_code "exit" Ok r;
+      Alcotest.(check string) "file back" "z" (T.read_file src);
+      Alcotest.check strings "output"
+        [ "restored x/y/z.txt (created x, x/y)" ]
+        r.err)
+
 let test_every_missing_parent_is_listed () =
   with_fixture (fun fx ->
       let src = in_work fx "x/y/z.txt" in
@@ -583,6 +594,8 @@ let () =
             test_failure_keeps_other_items_and_logs_restore_failed;
           Alcotest.test_case "missing parents are created and reported" `Quick
             test_missing_parents_are_created_and_reported;
+          Alcotest.test_case "restore by path works when parents are gone"
+            `Quick test_restore_by_path_works_when_parents_are_gone;
           Alcotest.test_case "every missing parent is listed" `Quick
             test_every_missing_parent_is_listed;
           Alcotest.test_case "a vanished item reports expired and logs it"

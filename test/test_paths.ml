@@ -41,6 +41,18 @@ let resolve_missing_parent () =
   | Error _ -> ()
   | Ok p -> Alcotest.failf "expected an error, got %s" p
 
+let resolve_lenient_keeps_missing_components () =
+  with_tmp_dir @@ fun root ->
+  mkdir_p (Filename.concat root "real");
+  Unix.symlink (Filename.concat root "real") (Filename.concat root "alias");
+  let cwd = Filename.concat root "alias" in
+  check_s "existing ancestor resolved, missing parts kept"
+    (Filename.concat root "real/gone/deeper/file")
+    (Paths.resolve_lenient ~cwd "gone/deeper/file/");
+  check_s "same as resolve_src when the parent exists"
+    (ok (Paths.resolve_src ~cwd "file"))
+    (Paths.resolve_lenient ~cwd "file")
+
 let is_under () =
   let t = Alcotest.(check bool) in
   t "self" true (Paths.is_under ~root:"/a/b" "/a/b");
@@ -68,6 +80,8 @@ let () =
             resolve_keeps_final_symlink;
           Alcotest.test_case "resolve missing parent" `Quick
             resolve_missing_parent;
+          Alcotest.test_case "resolve_lenient keeps missing components" `Quick
+            resolve_lenient_keeps_missing_components;
           Alcotest.test_case "is_under" `Quick is_under;
           Alcotest.test_case "display" `Quick display;
         ] );

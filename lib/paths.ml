@@ -13,6 +13,24 @@ let resolve_src ~cwd arg =
       Ok (if parent = "/" then "/" ^ base else Filename.concat parent base)
   with Unix.Unix_error (e, _, _) -> Error (Unix.error_message e)
 
+let resolve_lenient ~cwd arg =
+  match resolve_src ~cwd arg with
+  | Ok path -> path
+  | Error _ ->
+      let arg = strip_trailing_slashes arg in
+      let abs =
+        if Filename.is_relative arg then Filename.concat cwd arg else arg
+      in
+      let rec go dir missing =
+        match Unix.realpath dir with
+        | real -> List.fold_left Filename.concat real missing
+        | exception Unix.Unix_error _ ->
+            let parent = Filename.dirname dir in
+            if parent = dir then List.fold_left Filename.concat dir missing
+            else go parent (Filename.basename dir :: missing)
+      in
+      go abs []
+
 let is_under ~root path =
   path = root || root = "/" || String.starts_with ~prefix:(root ^ "/") path
 

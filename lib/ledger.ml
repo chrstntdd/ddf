@@ -156,18 +156,16 @@ let in_scope ~cwd (item : item) = Paths.is_under ~root:cwd item.src
 let target_id = function Op o -> o.op_id | Item i -> i.item_id
 
 let resolve_path ~cwd items arg =
-  match Paths.resolve_src ~cwd arg with
-  | Error _ -> Ids.Missing
-  | Ok src ->
-      let newer best (i : item) =
-        match best with
-        | Some (b : item) when b.discarded_at >= i.discarded_at -> best
-        | _ -> Some i
-      in
-      items
-      |> List.filter (fun (i : item) -> i.status = Restorable && i.src = src)
-      |> List.fold_left newer None
-      |> Option.fold ~none:Ids.Missing ~some:(fun i -> Ids.Unique (Item i))
+  let src = Paths.resolve_lenient ~cwd arg in
+  let newer best (i : item) =
+    match best with
+    | Some (b : item) when b.discarded_at >= i.discarded_at -> best
+    | _ -> Some i
+  in
+  items
+  |> List.filter (fun (i : item) -> i.status = Restorable && i.src = src)
+  |> List.fold_left newer None
+  |> Option.fold ~none:Ids.Missing ~some:(fun i -> Ids.Unique (Item i))
 
 let resolve_target ~cwd items arg =
   let candidates =

@@ -47,7 +47,7 @@ val resolve_target : cwd:string -> item list -> string -> target Ids.lookup
 (** First tries the argument as an ID prefix over ops and items of any status.
     An op and an item never share an ID, so a prefix matching both kinds is
     [Ambiguous]. When no ID matches, resolves the argument with
-    [Paths.resolve_src] and returns the newest [Restorable] item whose [src]
+    [Paths.resolve_lenient] and returns the newest [Restorable] item whose [src]
     equals it. *)
 
 val next_undo : cwd:string -> anywhere:bool -> item list -> op option
