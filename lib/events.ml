@@ -7,8 +7,21 @@ type kind =
   | Observed_expired
   | Gc_ran
 
-let kind_to_string _ = failwith "unimplemented: Events.kind_to_string"
-let kind_of_string _ = failwith "unimplemented: Events.kind_of_string"
+let kinds =
+  [
+    (Discarded, "discarded");
+    (Discard_failed, "discard_failed");
+    (Restored, "restored");
+    (Restore_failed, "restore_failed");
+    (Purged, "purged");
+    (Observed_expired, "observed_expired");
+    (Gc_ran, "gc_ran");
+  ]
+
+let kind_to_string kind = List.assoc kind kinds
+
+let kind_of_string s =
+  List.find_map (fun (k, name) -> if name = s then Some k else None) kinds
 
 type draft = {
   ts : float;
@@ -24,11 +37,170 @@ type draft = {
 }
 
 type t = { seq : int; event : draft }
-type db = unit
+type db = Sqlite3.db
 
-let open_db _ = failwith "unimplemented: Events.open_db"
-let close _ = failwith "unimplemented: Events.close"
-let with_db _ _ = failwith "unimplemented: Events.with_db"
-let append _ _ = failwith "unimplemented: Events.append"
-let all _ = failwith "unimplemented: Events.all"
-let last_gc _ = failwith "unimplemented: Events.last_gc"
+let schema =
+  {|CREATE TABLE IF NOT EXISTS events (
+  seq     INTEGER PRIMARY KEY,
+  ts      REAL    NOT NULL,
+  op_id   TEXT    NOT NULL,
+  item_id TEXT,
+  kind    TEXT    NOT NULL,
+  src     TEXT,
+  dest    TEXT,
+  actor   TEXT    NOT NULL,
+  cwd     TEXT    NOT NULL,
+  argv    TEXT    NOT NULL,
+  detail  TEXT
+)|}
+
+let busy_timeout_ms = 5000
+
+exception Busy of string
+
+let check db rc =
+  let msg () = Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db in
+  match rc with
+  | Sqlite3.Rc.OK -> ()
+  | BUSY | LOCKED -> raise (Busy (msg ()))
+  | _ -> failwith (msg ())
+
+let exec_ok db sql = check db (Sqlite3.exec db sql)
+let close db = ignore (Sqlite3.db_close db)
+let schema_version = 1
+
+let ensure_user_version db =
+  let current = ref 0 in
+  check db
+    (Sqlite3.exec db
+       ~cb:(fun row _ ->
+         Option.iter (fun v -> current := int_of_string v) row.(0))
+       "PRAGMA user_version");
+  if !current <> schema_version then
+    exec_ok db (Printf.sprintf "PRAGMA user_version = %d" schema_version)
+
+let configure db =
+  Sqlite3.busy_timeout db busy_timeout_ms;
+  exec_ok db "PRAGMA journal_mode=WAL";
+  exec_ok db schema;
+  ensure_user_version db
+
+(* Two processes setting up a fresh file at once can fail with BUSY even with
+   busy_timeout set, so setup retries until the deadline. *)
+let rec configure_retrying ~deadline db =
+  try configure db
+  with Busy _ when Unix.gettimeofday () < deadline ->
+    Unix.sleepf 0.005;
+    configure_retrying ~deadline db
+
+let open_db path =
+  match Sqlite3.db_open path with
+  | exception Sqlite3.Error msg -> Error msg
+  | db -> (
+      let deadline =
+        Unix.gettimeofday () +. (float_of_int busy_timeout_ms /. 1000.)
+      in
+      try
+        configure_retrying ~deadline db;
+        Ok db
+      with Busy msg | Failure msg | Sqlite3.Error msg ->
+        close db;
+        Error msg)
+
+let with_db path f =
+  match open_db path with
+  | Error _ as e -> e
+  | Ok db -> Fun.protect ~finally:(fun () -> close db) (fun () -> Ok (f db))
+
+let with_stmt db sql f =
+  let stmt = Sqlite3.prepare db sql in
+  Fun.protect
+    ~finally:(fun () -> ignore (Sqlite3.finalize stmt))
+    (fun () -> f stmt)
+
+let text = function Some s -> Sqlite3.Data.TEXT s | None -> Sqlite3.Data.NULL
+
+let append db d =
+  try
+    with_stmt db
+      "INSERT INTO events (ts, op_id, item_id, kind, src, dest, actor, cwd, \
+       argv, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" (fun stmt ->
+        let values =
+          Sqlite3.Data.
+            [
+              FLOAT d.ts;
+              TEXT (Ids.to_string d.op_id);
+              text (Option.map Ids.to_string d.item_id);
+              TEXT (kind_to_string d.kind);
+              text d.src;
+              text d.dest;
+              TEXT d.actor;
+              TEXT d.cwd;
+              TEXT d.argv;
+              text d.detail;
+            ]
+        in
+        match Sqlite3.bind_values stmt values with
+        | Sqlite3.Rc.OK -> (
+            match Sqlite3.step stmt with
+            | Sqlite3.Rc.DONE -> Ok ()
+            | rc -> Error (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db))
+        | rc -> Error (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db))
+  with Sqlite3.Error msg -> Error msg
+
+let column_text stmt i =
+  match Sqlite3.column stmt i with Sqlite3.Data.TEXT s -> Some s | _ -> None
+
+let row_to_event stmt =
+  let ( let* ) = Option.bind in
+  let* op_id = Option.bind (column_text stmt 2) Ids.of_string in
+  let* kind = Option.bind (column_text stmt 4) kind_of_string in
+  let* actor = column_text stmt 7 in
+  let* cwd = column_text stmt 8 in
+  let* argv = column_text stmt 9 in
+  Some
+    {
+      seq = Sqlite3.column_int stmt 0;
+      event =
+        {
+          ts = Sqlite3.column_double stmt 1;
+          op_id;
+          item_id = Option.bind (column_text stmt 3) Ids.of_string;
+          kind;
+          src = column_text stmt 5;
+          dest = column_text stmt 6;
+          actor;
+          cwd;
+          argv;
+          detail = column_text stmt 10;
+        };
+    }
+
+let step_rows db stmt f =
+  let rec loop () =
+    match Sqlite3.step stmt with
+    | Sqlite3.Rc.ROW ->
+        f stmt;
+        loop ()
+    | Sqlite3.Rc.DONE -> ()
+    | rc -> failwith (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db)
+  in
+  loop ()
+
+let all db =
+  with_stmt db
+    "SELECT seq, ts, op_id, item_id, kind, src, dest, actor, cwd, argv, detail \
+     FROM events ORDER BY seq" (fun stmt ->
+      let acc = ref [] in
+      step_rows db stmt (fun stmt ->
+          Option.iter (fun e -> acc := e :: !acc) (row_to_event stmt));
+      List.rev !acc)
+
+let last_gc db =
+  with_stmt db "SELECT ts FROM events WHERE kind = ? ORDER BY seq DESC LIMIT 1"
+    (fun stmt ->
+      ignore (Sqlite3.bind_text stmt 1 (kind_to_string Gc_ran));
+      let result = ref None in
+      step_rows db stmt (fun stmt ->
+          result := Some (Sqlite3.column_double stmt 0));
+      !result)
