@@ -17,15 +17,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set-up OCaml@${{ matrix.ocaml-compiler }}
-        uses: ocaml/setup-ocaml@v2
+      - name: Set up OCaml
+        uses: ./.github/actions/setup-ocaml
         with:
           ocaml-compiler: ${{ matrix.ocaml-compiler }}
-          dune-cache: true
-          cache-prefix: ${{matrix.ocaml-compiler}}-${{matrix.os}}
-
-      - name: Install deps ...again?
-        run: opam install . --deps-only --with-test -y
+          with-test: true
 
       - name: Unit tests
         run: opam exec -- dune runtest
