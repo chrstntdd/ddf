@@ -1,0 +1,59 @@
+name: Set up OCaml with a cached switch
+description: >-
+  Restores ~/.opam and _opam as a whole, keyed on the runner image, compiler,
+  month and *.opam files. An exact hit skips setup-ocaml altogether. The month
+  rolls the cache over so deps pick up opam-repository updates.
+
+inputs:
+  ocaml-compiler:
+    description: OCaml compiler version
+    required: true
+  with-test:
+    description: Also install test dependencies
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Compute cache key parts
+      id: key
+      shell: bash
+      run: |
+        echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
+        echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore opam switch
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.opam
+          ~/.opam-bin
+          _opam
+        key: opam-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.image }}-${{ inputs.ocaml-compiler }}-test-${{ inputs.with-test }}-${{ steps.key.outputs.month }}-${{ hashFiles('*.opam') }}
+        restore-keys: |
+          opam-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.image }}-${{ inputs.ocaml-compiler }}-test-${{ inputs.with-test }}-${{ steps.key.outputs.month }}-
+
+    # An exact hit holds the switch with every dep, so only opam itself is
+    # missing; setup-ocaml would spend ~1 min on apt packages and a repo fetch.
+    - name: Use cached opam
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: echo "$HOME/.opam-bin" >> "$GITHUB_PATH"
+
+    # Its own cache is off: it saves before deps are installed, so warm runs
+    # would still build dune and every dep.
+    - name: Set up OCaml ${{ inputs.ocaml-compiler }}
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: ocaml/setup-ocaml@v3
+      with:
+        ocaml-compiler: ${{ inputs.ocaml-compiler }}
+        cache: false
+
+    - name: Install opam dependencies
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        opam install . --deps-only ${{ inputs.with-test == 'true' && '--with-test' || '' }}
+        mkdir -p ~/.opam-bin
+        cp "$(command -v opam)" ~/.opam-bin/opam
