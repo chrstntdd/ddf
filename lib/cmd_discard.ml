@@ -138,7 +138,10 @@ let summary (ctx : Ctx.t) (store : Store.t) ~short ~moved =
   let target =
     match Store.label store with
     | None -> ""
-    | Some root -> " → " ^ Paths.display ~cwd:ctx.cwd root
+    | Some root ->
+        " → "
+        ^ Paths.display ~cwd:ctx.cwd
+            (try Unix.realpath root with Unix.Unix_error _ -> root)
   in
   Printf.sprintf "discarded %d %s%s (op %s) · undo: ddf undo %s" moved noun
     target short short
