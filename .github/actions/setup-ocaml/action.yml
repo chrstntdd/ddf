@@ -28,6 +28,7 @@ runs:
       with:
         path: |
           ~/.opam
+          ~/.opam-bin
           _opam
         key: opam-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.image }}-${{ inputs.ocaml-compiler }}-test-${{ inputs.with-test }}-${{ steps.key.outputs.month }}-${{ hashFiles('*.opam') }}
         restore-keys: |
@@ -38,7 +39,7 @@ runs:
     - name: Use cached opam
       if: steps.cache.outputs.cache-hit == 'true'
       shell: bash
-      run: echo "$HOME/.opam/opam-bin" >> "$GITHUB_PATH"
+      run: echo "$HOME/.opam-bin" >> "$GITHUB_PATH"
 
     # Its own cache is off: it saves before deps are installed, so warm runs
     # would still build dune and every dep.
@@ -54,5 +55,5 @@ runs:
       shell: bash
       run: |
         opam install . --deps-only ${{ inputs.with-test == 'true' && '--with-test' || '' }}
-        mkdir -p ~/.opam/opam-bin
-        cp "$(command -v opam)" ~/.opam/opam-bin/opam
+        mkdir -p ~/.opam-bin
+        cp "$(command -v opam)" ~/.opam-bin/opam
