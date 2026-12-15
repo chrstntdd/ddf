@@ -5,7 +5,7 @@
 > `d`iscard `d`irectories `f`ast
 
 > [!IMPORTANT]
-> `mv`s directories and files to `$TMPDIR` for quick cleanup
+> `mv`s directories and files to a graveyard for quick cleanup. Anything discarded can be restored for 3 days.
 
 ## Why
 
@@ -29,58 +29,39 @@ Cleanup local opam/dune deps
 ddf _opam _build
 ```
 
+Undo the last discard under the current directory.
+
+```sh
+ddf undo
+```
+
+See what can be restored, then restore one item by ID or by path.
+
+```sh
+ddf list
+ddf restore node_modules
+```
+
+Free the space now instead of waiting 3 days.
+
+```sh
+ddf purge
+```
+
 Get help.
 
 ```sh
 ddf --help
+ddf undo --help
 ```
 
-Output example:
+### Where discarded items go
 
-```sh
-DDF(1)                            Ddf Manual                            DDF(1)
+`ddf` moves each item with a single `rename` into a graveyard on the same volume, so a discard is instant at any size. After 3 days, `ddf` deletes the item in the background.
 
-NAME
-       ddf - `mv`s directories and files to `$TMPDIR` for quick cleanup
+The graveyard is in `~/Library/Application Support/ddf` on macOS and `~/.local/share/ddf` elsewhere. A `.ddf/` directory in the current directory or a parent takes precedence, and `DDF_HOME` overrides both. Use `DDF_HOME` when an agent's sandbox cannot write to your home directory.
 
-SYNOPSIS
-       ddf [-i] [--yolo] [OPTION]… FILE/DIR…
-
-DESCRIPTION
-       ddf discards each specified FILE/DIR by moving it to a directory in
-       `$TMPDIR`, listed below.
-
-       Discarded FILE/DIRs are moved to this directory:
-       /var/ddf
-
-       To discard a FILE/DIR whose name starts with a -, for example -foo, use
-       one of these commands:
-
-       ddf -- -foo
-       ddf ./-foo
-
-OPTIONS
-       -i  Prompt before every operation.
-
-       -y, --yolo
-           Ignore nonexistent files and never prompt.
-
-COMMON OPTIONS
-       --help[=FMT] (default=auto)
-           Show this help in format FMT. The value FMT must be one of auto,
-           pager, groff or plain. With auto, the format is pager or plain
-           whenever the TERM env var is dumb or undefined.
-
-       --version
-           Show version information.
-
-EXIT STATUS
-       ddf exits with:
-
-       0   on success.
-
-       123 on indiscriminate errors reported on standard error.
-```
+See [docs/undo-stack.md](docs/undo-stack.md) for the full design.
 
 ## Setup
 
