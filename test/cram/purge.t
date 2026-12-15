@@ -20,8 +20,8 @@ The expired pass on a store that was never used does nothing and creates nothing
 
   $ ddf purge --expired --quiet; echo $?
   0
-  $ ls store 2>&1 | head -1
-  ls: store: No such file or directory
+  $ test -e store || echo absent
+  absent
 
 The expired pass on a store with a graveyard reports its count.
 
