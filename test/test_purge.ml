@@ -309,10 +309,19 @@ let expired_mode_never_prompts () =
 
 let expired_mode_with_targets_is_a_usage_error () =
   two_ops_in_one_store (fun dir store (d1, _, _) ->
-      let code, _, _ =
+      let code, _, err =
         run ~expired_only:true ~env:(env_of store) ~cwd:dir [ "one.txt" ]
       in
       check_exit "usage" Usage code;
+      Alcotest.check string_list "report"
+        [
+          "-- CONFLICTING OPTIONS";
+          "";
+          "--expired purges everything older than 3 days, so it does not take \
+           targets.";
+          "";
+        ]
+        err;
       check_exists "kept" true d1)
 
 let nothing_to_purge_is_a_success () =
@@ -335,6 +344,11 @@ let a_store_that_does_not_exist_has_nothing_to_purge () =
       check_exit "ok" Ok code;
       Alcotest.check string_list "message" [ "nothing to purge" ] err;
       check_exists "store not created" false
+        (Filename.concat dir "never-created");
+      let code, _, err = run ~expired_only:true ~quiet:true ~env ~cwd:dir [] in
+      check_exit "expired ok" Ok code;
+      Alcotest.check string_list "expired is silent" [] err;
+      check_exists "store still not created" false
         (Filename.concat dir "never-created"))
 
 let one_failing_item_is_reported_and_the_rest_are_purged () =
