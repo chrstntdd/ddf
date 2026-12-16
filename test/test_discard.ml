@@ -428,6 +428,21 @@ let test_interactive_asks_once_per_item () =
         [ "discard 'a'? [y/N]"; "discard 'b'? [y/N]" ]
         (prompt_lines r))
 
+let test_interactive_n_keeps_going_to_the_next_item () =
+  with_world (fun w ->
+      T.write_file (w.cwd // "a") "";
+      T.write_file (w.cwd // "b") "";
+      let r =
+        run ~interactive:true ~stdin_tty:true ~input:[ "n"; "y" ] w [ "a"; "b" ]
+      in
+      check_int "exit code" 0 r.code;
+      check_bool "a kept" true (T.exists (w.cwd // "a"));
+      check_bool "b moved" false (T.exists (w.cwd // "b"));
+      check_strings "events" [ "discarded" ] (kinds (events w));
+      check_strings "prompts"
+        [ "discard 'a'? [y/N]"; "discard 'b'? [y/N]" ]
+        (prompt_lines r))
+
 let test_interactive_without_a_tty_moves_without_asking () =
   with_world (fun w ->
       T.write_file (w.cwd // "a") "";
@@ -577,6 +592,8 @@ let () =
           case "moves on y when stdin is a TTY"
             test_interactive_with_a_tty_moves_on_y;
           case "asks once per item" test_interactive_asks_once_per_item;
+          case "n on one item still asks about the next"
+            test_interactive_n_keeps_going_to_the_next_item;
           case "moves without asking when stdin is not a TTY"
             test_interactive_without_a_tty_moves_without_asking;
         ] );
