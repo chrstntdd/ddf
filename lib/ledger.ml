@@ -99,18 +99,9 @@ let dest_missing dest =
   | exception Unix.Unix_error ((ENOENT | ENOTDIR), _, _) -> true
   | exception Unix.Unix_error _ -> false
 
-let expiry_event (ctx : Ctx.t) (item : item) : Events.draft =
-  {
-    ts = ctx.now ();
-    op_id = item.op_id;
-    item_id = Some item.item_id;
-    kind = Observed_expired;
-    src = Some item.src;
-    dest = Some item.dest;
-    cwd = ctx.cwd;
-    argv = Ctx.command_line ctx;
-    detail = None;
-  }
+let expiry_event ctx (item : item) =
+  Events.make ctx ~op_id:item.op_id ~item_id:item.item_id ~src:item.src
+    ~dest:item.dest Observed_expired
 
 (* Another process may restore or purge the item between the read and this
    write, so the note lands only if no newer event for the item exists. *)

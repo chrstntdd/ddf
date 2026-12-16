@@ -31,6 +31,18 @@ type draft = {
 }
 (** An event before it is written. *)
 
+val make :
+  Ctx.t ->
+  op_id:Ids.t ->
+  ?item_id:Ids.t ->
+  ?src:string ->
+  ?dest:string ->
+  ?detail:string ->
+  kind ->
+  draft
+(** A draft stamped with the context's clock, working directory and command
+    line. *)
+
 type t = { seq : int; event : draft }
 (** A stored event. [seq] gives the total order. *)
 

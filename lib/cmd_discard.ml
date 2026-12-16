@@ -12,17 +12,7 @@ let missing_message = Unix.error_message Unix.ENOENT
 
 let append s ~kind ~item_id ~src ~dest ~detail =
   Events.append s.db
-    {
-      ts = s.ctx.now ();
-      op_id = s.op_id;
-      item_id = Some item_id;
-      kind;
-      src;
-      dest;
-      cwd = s.ctx.cwd;
-      argv = Ctx.command_line s.ctx;
-      detail;
-    }
+    (Events.make s.ctx ~op_id:s.op_id ~item_id ?src ?dest ?detail kind)
 
 let record_failure s ~item_id ~src ~detail =
   match
@@ -162,9 +152,6 @@ let move s ~item_id ~arg src =
       fail s ~item_id ~src:(Some src) ~detail report;
       false
 
-let exists_at path =
-  match Unix.lstat path with _ -> true | exception Unix.Unix_error _ -> false
-
 type failure = {
   item_id : Ids.t;
   src : string option;
@@ -181,7 +168,7 @@ let preflight s ~first arg : (ready, failure) result =
   | Error message when String.equal message missing_message ->
       failure ~detail:message (not_found ~first arg)
   | Error message -> failure ~detail:message (cannot_discard arg message)
-  | Ok src when not (exists_at src) ->
+  | Ok src when not (Fs.exists src) ->
       failure ~src ~detail:missing_message (not_found ~first arg)
   | Ok src -> (
       let reason =

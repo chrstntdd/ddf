@@ -78,19 +78,8 @@ let check_dest (store : Store.t) (item : Ledger.item) =
       (Printf.sprintf "%s is outside the graveyard at %s, so I left it alone"
          item.dest graveyard)
 
-let purged_event (ctx : Ctx.t) ~op_id ~item_id ~src ~dest ~detail : Events.draft
-    =
-  {
-    ts = ctx.now ();
-    op_id;
-    item_id = Some item_id;
-    kind = Purged;
-    src;
-    dest = Some dest;
-    cwd = ctx.cwd;
-    argv = Ctx.command_line ctx;
-    detail;
-  }
+let purged_event ctx ~op_id ~item_id ~src ~dest ~detail =
+  Events.make ctx ~op_id ~item_id ?src ~dest ?detail Purged
 
 let purge_claimed ctx db store ~op_id ~item_id ~src ~dest ~detail =
   let* from, into = claim store (Ids.to_string item_id) in
@@ -171,18 +160,7 @@ let purge_orphan ctx db (store : Store.t) ~op_id id =
   purge_claimed ctx db store ~op_id ~item_id:id ~src:None ~dest
     ~detail:(Some "orphan")
 
-let gc_ran_event (ctx : Ctx.t) ~op_id : Events.draft =
-  {
-    ts = ctx.now ();
-    op_id;
-    item_id = None;
-    kind = Gc_ran;
-    src = None;
-    dest = None;
-    cwd = ctx.cwd;
-    argv = Ctx.command_line ctx;
-    detail = None;
-  }
+let gc_ran_event ctx ~op_id = Events.make ctx ~op_id Gc_ran
 
 let is_due (ctx : Ctx.t) (item : Ledger.item) =
   Float.O.(ctx.now () -. item.discarded_at >= retention)

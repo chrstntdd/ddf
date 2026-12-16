@@ -28,22 +28,21 @@ let make_parents dir =
 let sibling_of (item : Ledger.item) =
   item.src ^ ".restored-" ^ String.sub (Ids.to_string item.item_id) 0 8
 
-let place (item : Ledger.item) =
+let place (item : Ledger.item) ~created =
   match Fs.rename_noreplace item.dest item.src with
-  | () -> `In_place
+  | () -> Restored (In_place { created })
   | exception Unix.Unix_error (Unix.EEXIST, _, _) -> (
       let sibling = sibling_of item in
       match Fs.rename_noreplace item.dest sibling with
-      | () -> `Beside sibling
-      | exception Unix.Unix_error (Unix.EEXIST, _, _) -> `Both_taken sibling)
+      | () -> Restored (Beside sibling)
+      | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
+          Failed (Both_taken sibling))
 
 let move (item : Ledger.item) =
   try
     let created = make_parents (Filename.dirname item.src) in
-    match place item with
-    | `In_place -> Restored (In_place { created })
-    | `Beside sibling -> Restored (Beside sibling)
-    | `Both_taken sibling -> Failed (Both_taken sibling)
+    match place item ~created with
+    | outcome -> outcome
     | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
         (* a concurrent restore moved the item first *)
         Unavailable Was_restored
@@ -59,24 +58,13 @@ let failure_detail (item : Ledger.item) = function
       Printf.sprintf "%s exists and so does %s" item.src sibling
   | System msg -> msg
 
-let log (ctx : Ctx.t) (store : Store.t) ~op_id (item : Ledger.item) kind detail
-    =
-  let draft : Events.draft =
-    {
-      ts = ctx.now ();
-      op_id;
-      item_id = Some item.item_id;
-      kind;
-      src = Some item.src;
-      dest = Some item.dest;
-      cwd = ctx.cwd;
-      argv = Ctx.command_line ctx;
-      detail;
-    }
+let log (ctx : Ctx.t) (store : Store.t) db ~op_id (item : Ledger.item) kind
+    detail =
+  let draft =
+    Events.make ctx ~op_id ~item_id:item.item_id ~src:item.src ~dest:item.dest
+      ?detail kind
   in
-  match
-    Result.join (Events.with_db store.db (fun db -> Events.append db draft))
-  with
+  match Events.append db draft with
   | Ok () -> ()
   | Error msg ->
       Report.print ctx
@@ -96,7 +84,7 @@ let log (ctx : Ctx.t) (store : Store.t) ~op_id (item : Ledger.item) kind detail
 let remove_item_dir (item : Ledger.item) =
   try Unix.rmdir (Filename.dirname item.dest) with Unix.Unix_error _ -> ()
 
-let restore_item ctx store ~op_id (item : Ledger.item) =
+let restore_item ctx store db ~op_id (item : Ledger.item) =
   match item.status with
   | Restored -> Unavailable Was_restored
   | Expired -> Unavailable Was_expired
@@ -105,10 +93,10 @@ let restore_item ctx store ~op_id (item : Ledger.item) =
       let outcome = move item in
       (match outcome with
       | Restored placement ->
-          log ctx store ~op_id item Events.Restored (detail_of placement);
+          log ctx store db ~op_id item Events.Restored (detail_of placement);
           remove_item_dir item
       | Failed failure ->
-          log ctx store ~op_id item Events.Restore_failed
+          log ctx store db ~op_id item Events.Restore_failed
             (Some (failure_detail item failure))
       | Unavailable _ -> ());
       outcome
@@ -162,10 +150,10 @@ let report_outcome (ctx : Ctx.t) (item : Ledger.item) = function
         (Report.make "CANNOT RESTORE" [ Text (unavailable_text path why) ])
   | Failed failure -> Report.print ctx (failure_report ctx item failure)
 
-let restore_op (ctx : Ctx.t) store ~op_id (op : Ledger.op) =
+let restore_op (ctx : Ctx.t) store db ~op_id (op : Ledger.op) =
   List.fold_left
     (fun tally item ->
-      let outcome = restore_item ctx store ~op_id item in
+      let outcome = restore_item ctx store db ~op_id item in
       report_outcome ctx item outcome;
       match outcome with
       | Restored _ -> { tally with restored = tally.restored + 1 }
@@ -220,18 +208,40 @@ let summary (ctx : Ctx.t) short (op : Ledger.op) tally =
          (short op.op_id) op.argv
          (Render.ago ~now:(ctx.now ()) op.discarded_at))
 
+let cannot_open_log (store : Store.t) message =
+  Report.make "CANNOT OPEN LOG"
+    Report.
+      [
+        Text
+          (Printf.sprintf
+             "I could not open the event log at %s, so I left everything in \
+              the graveyard:"
+             store.db);
+        Indented [ message ];
+      ]
+
 let run (ctx : Ctx.t) targets : Ctx.Exit_code.outcome =
   let store = Store.resolve ctx in
   let view = Ledger.load ctx store in
   let short = Ledger.short view in
   let op_id = Ids.generate () in
   let ops, unresolved = selected_ops ctx view targets in
-  let failed =
+  let restore_all db =
     List.fold_left
       (fun failed op ->
-        let tally = restore_op ctx store ~op_id op in
+        let tally = restore_op ctx store db ~op_id op in
         summary ctx short op tally;
         tally.failed || failed)
       unresolved ops
+  in
+  let failed =
+    match ops with
+    | [] -> unresolved
+    | _ :: _ -> (
+        match Events.with_db store.db restore_all with
+        | Ok failed -> failed
+        | Error message ->
+            Report.print ctx (cannot_open_log store message);
+            true)
   in
   if failed then `Failed else `Ok

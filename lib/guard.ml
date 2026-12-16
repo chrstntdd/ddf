@@ -24,15 +24,6 @@ let home_toplevel_names =
     ".local";
   ]
 
-let is_dir path =
-  match Unix.lstat path with
-  | { st_kind = S_DIR; _ } -> true
-  | _ -> false
-  | exception Unix.Unix_error _ -> false
-
-let exists path =
-  match Unix.lstat path with _ -> true | exception Unix.Unix_error _ -> false
-
 let real path = try Unix.realpath path with Unix.Unix_error _ -> path
 let spellings path = List.sort_uniq String.compare [ path; real path ]
 
@@ -53,7 +44,8 @@ let check ~home ~cwd ~(store : Store.t) path =
                 (fun name -> String.equal path (Filename.concat home name))
                 home_toplevel_names)
             homes );
-      (Git_root, fun () -> is_dir path && exists (Filename.concat path ".git"));
+      ( Git_root,
+        fun () -> Fs.is_dir path && Fs.exists (Filename.concat path ".git") );
       ( Store_dir,
         fun () -> List.exists (fun root -> under root path) store_roots );
     ]
