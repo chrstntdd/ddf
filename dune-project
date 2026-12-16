@@ -17,7 +17,7 @@
 
 (package
  (name ddf)
- (synopsis "discard directories fast")
+ (synopsis "Discard directories fast")
  (description
   "cli to `mv` directories and files to a graveyard for quick cleanup and undo")
  (depends
