@@ -241,6 +241,13 @@ let rec reap pid =
   | _ -> ()
   | exception Unix.Unix_error (Unix.EINTR, _, _) -> reap pid
 
+(* A forked child is a copy of this process. Whatever it raises, it must end
+   in _exit and never unwind into the caller's code, so this is the one place
+   that catches every exception. *)
+let in_child ~exit_code f =
+  (match f () with () -> () | exception _ -> ());
+  Unix._exit exit_code
+
 let spawn_detached ~exe ~argv ~env =
   let null = Unix.openfile "/dev/null" [ O_RDWR; O_CLOEXEC ] 0 in
   Fun.protect
@@ -248,19 +255,15 @@ let spawn_detached ~exe ~argv ~env =
     (fun () ->
       match Unix.fork () with
       | 0 ->
-          (try
-             ignore (Unix.setsid ());
-             Unix.chdir "/";
-             if Unix.fork () = 0 then (
-               (try
-                  Unix.dup2 ~cloexec:false null Unix.stdin;
-                  Unix.dup2 ~cloexec:false null Unix.stdout;
-                  Unix.dup2 ~cloexec:false null Unix.stderr;
-                  Unix.execve exe argv env
-                with _ -> ());
-               Unix._exit 127)
-           with _ -> ());
-          Unix._exit 0
+          in_child ~exit_code:0 (fun () ->
+              ignore (Unix.setsid ());
+              Unix.chdir "/";
+              if Unix.fork () = 0 then
+                in_child ~exit_code:127 (fun () ->
+                    Unix.dup2 ~cloexec:false null Unix.stdin;
+                    Unix.dup2 ~cloexec:false null Unix.stdout;
+                    Unix.dup2 ~cloexec:false null Unix.stderr;
+                    Unix.execve exe argv env))
       | pid -> reap pid)
 
 let maybe_spawn (ctx : Ctx.t) (store : Store.t) =
@@ -268,4 +271,4 @@ let maybe_spawn (ctx : Ctx.t) (store : Store.t) =
     if is_due_for_gc ctx store then
       spawn_detached ~exe:ctx.self_exe ~argv:[| ctx.self_exe |]
         ~env:(gc_environment store.root)
-  with _ -> ()
+  with Unix.Unix_error _ | Sys_error _ -> ()
