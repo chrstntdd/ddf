@@ -1,8 +1,30 @@
-(executable
- (name test)
- (libraries eio_main alcotest lib))
+(tests
+ (names
+  test_ids
+  test_fs
+  test_paths
+  test_prompt
+  test_events
+  test_ledger
+  test_store
+  test_guard
+  test_render
+  test_report
+  test_cli
+  test_discard
+  test_undo
+  test_list
+  test_purge
+  test_gc)
+ (package ddf)
+ (libraries ddf test_support alcotest qcheck-core qcheck-alcotest unix))
 
-(rule
- (alias runtest)
- (action
-  (run %{dep:test.exe})))
+(test
+ (name test_lint)
+ (package ddf)
+ (deps
+  %{project_root}/README.md
+  %{project_root}/docs/undo-stack.md
+  cram/help.t
+  (glob_files %{project_root}/lib/*.ml))
+ (libraries ddf alcotest str))

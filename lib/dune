@@ -1,4 +1,6 @@
 (library
- (name lib)
- (package lib)
- (libraries eio_main))
+ (name ddf)
+ (foreign_stubs
+  (language c)
+  (names fs_stubs))
+ (libraries unix sqlite3 cmdliner))

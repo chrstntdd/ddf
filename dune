@@ -1,0 +1,4 @@
+(mdx
+ (files README.md)
+ (package ddf)
+ (deps %{bin:ddf}))

@@ -1,0 +1,3 @@
+(library
+ (name test_support)
+ (libraries ddf unix alcotest qcheck-core qcheck-alcotest))
