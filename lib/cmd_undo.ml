@@ -1,3 +1,5 @@
+open! Import
+
 type unavailable = Was_restored | Was_expired | Was_purged
 type placement = In_place of { created : string list } | Beside of string
 type failure = Both_taken of string | System of string
@@ -172,9 +174,7 @@ let restore_op (ctx : Ctx.t) store ~op_id (op : Ledger.op) =
     op.items
 
 let restorable_or_all (items : Ledger.item list) =
-  match List.filter (fun (i : Ledger.item) -> i.status = Restorable) items with
-  | [] -> items
-  | live -> live
+  match List.filter Ledger.is_restorable items with [] -> items | live -> live
 
 let items_of_target : Ledger.target -> Ledger.item list = function
   | Op op -> restorable_or_all op.items
@@ -201,7 +201,10 @@ let resolve (ctx : Ctx.t) view arg =
 let dedupe items =
   List.fold_left
     (fun kept (item : Ledger.item) ->
-      if List.exists (fun (k : Ledger.item) -> k.item_id = item.item_id) kept
+      if
+        List.exists
+          (fun (k : Ledger.item) -> Ids.equal k.item_id item.item_id)
+          kept
       then kept
       else kept @ [ item ])
     [] items
@@ -210,13 +213,13 @@ let by_op (items : Ledger.item list) : Ledger.op list =
   let op_ids =
     List.fold_left
       (fun ids (i : Ledger.item) ->
-        if List.mem i.op_id ids then ids else ids @ [ i.op_id ])
+        if List.exists (Ids.equal i.op_id) ids then ids else ids @ [ i.op_id ])
       [] items
   in
   List.map
     (fun op_id ->
       let members =
-        List.filter (fun (i : Ledger.item) -> i.op_id = op_id) items
+        List.filter (fun (i : Ledger.item) -> Ids.equal i.op_id op_id) items
       in
       let first = List.hd members in
       {
@@ -238,7 +241,7 @@ let selected_ops (ctx : Ctx.t) view targets =
   | _ ->
       let picked = List.map (resolve ctx view) targets in
       ( by_op (dedupe (List.concat_map (Option.value ~default:[]) picked)),
-        List.mem None picked )
+        List.exists Option.is_none picked )
 
 let summary (ctx : Ctx.t) short (op : Ledger.op) tally =
   if tally.restored > 0 then

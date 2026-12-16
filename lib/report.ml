@@ -1,3 +1,5 @@
+open! Import
+
 type block = Text of string | Indented of string list
 type t = { title : string; body : block list }
 
@@ -6,12 +8,16 @@ let width = 80
 
 let wrap text =
   let add (lines, line) word =
-    if line = "" then (lines, word)
+    if String.equal line "" then (lines, word)
     else if String.length line + 1 + String.length word <= width then
       (lines, line ^ " " ^ word)
     else (line :: lines, word)
   in
-  let words = List.filter (( <> ) "") (String.split_on_char ' ' text) in
+  let words =
+    List.filter
+      (fun w -> not (String.equal w ""))
+      (String.split_on_char ' ' text)
+  in
   let lines, last = List.fold_left add ([], "") words in
   List.rev (last :: lines)
 

@@ -1,3 +1,5 @@
+open! Import
+
 type t =
   | Discard of { force : bool; paths : string list }
   | Undo of { targets : string list }
@@ -10,7 +12,9 @@ let looks_like_flag arg = String.starts_with ~prefix:"-" arg
 
 let positionals ?(reserved = []) args =
   let first_reserved =
-    match args with first :: _ -> List.mem first reserved | [] -> false
+    match args with
+    | first :: _ -> List.mem ~equal:String.equal first reserved
+    | [] -> false
   in
   flag (first_reserved || List.exists looks_like_flag args) "--" @ args
 
@@ -32,6 +36,7 @@ let is_safe = function
   | _ -> false
 
 let shell_word s =
-  if s <> "" && String.for_all is_safe s then s else Filename.quote s
+  if (not (String.equal s "")) && String.for_all is_safe s then s
+  else Filename.quote s
 
 let to_shell command = String.concat " " (List.map shell_word (render command))

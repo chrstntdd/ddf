@@ -1,3 +1,5 @@
+open! Import
+
 type reason =
   | Root
   | Home
@@ -40,15 +42,15 @@ let check ~home ~cwd ~(store : Store.t) path =
   let under root candidate = Paths.is_under ~root candidate in
   let rules =
     [
-      (Root, fun () -> path = "/");
-      (Home, fun () -> List.mem path homes);
+      (Root, fun () -> String.equal path "/");
+      (Home, fun () -> List.exists (String.equal path) homes);
       (Cwd_or_ancestor, fun () -> under path cwd);
       ( Home_toplevel,
         fun () ->
           List.exists
             (fun home ->
               List.exists
-                (fun name -> path = Filename.concat home name)
+                (fun name -> String.equal path (Filename.concat home name))
                 home_toplevel_names)
             homes );
       (Git_root, fun () -> is_dir path && exists (Filename.concat path ".git"));

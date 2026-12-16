@@ -1,8 +1,8 @@
+open! Import
+
 let plural n word =
   if n = 1 then Printf.sprintf "%d %s" n word
   else Printf.sprintf "%d %ss" n word
-
-let is_restorable (item : Ledger.item) = item.status = Restorable
 
 let describe_candidate ~cwd : Ledger.target -> string = function
   | Op op -> Printf.sprintf "op %s" (Ids.to_string op.op_id)
@@ -12,16 +12,16 @@ let describe_candidate ~cwd : Ledger.target -> string = function
         (Paths.display ~cwd item.src)
 
 let restorable_items : Ledger.target -> Ledger.item list = function
-  | Op op -> List.filter is_restorable op.items
-  | Item item -> List.filter is_restorable [ item ]
+  | Op op -> List.filter Ledger.is_restorable op.items
+  | Item item -> List.filter Ledger.is_restorable [ item ]
 
 let dedupe items =
-  let seen = Hashtbl.create 16 in
+  let seen = Ids.Table.create 16 in
   List.filter
     (fun (item : Ledger.item) ->
       let key = item.item_id in
-      let fresh = not (Hashtbl.mem seen key) in
-      Hashtbl.replace seen key ();
+      let fresh = not (Ids.Table.mem seen key) in
+      Ids.Table.replace seen key ();
       fresh)
     items
 
@@ -50,7 +50,7 @@ let select (ctx : Ctx.t) ~anywhere view targets =
                 ] )
       in
       let picked, errors = List.fold_left resolve ([], []) targets in
-      if errors = [] then Ok (dedupe picked) else Error errors
+      if List.is_empty errors then Ok (dedupe picked) else Error errors
 
 let confirmed (ctx : Ctx.t) ~yes items =
   yes
@@ -88,7 +88,7 @@ let purge (ctx : Ctx.t) store ~yes items : Ctx.Exit_code.outcome =
                  Indented [ msg ];
                ]))
       failures;
-    if failures = [] then `Ok else `Failed
+    if List.is_empty failures then `Ok else `Failed
 
 let confirmation_needed ~anywhere targets =
   Report.make "CONFIRMATION NEEDED"

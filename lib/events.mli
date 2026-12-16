@@ -15,6 +15,9 @@ val kind_to_string : kind -> string
 
 val kind_of_string : string -> kind option
 
+val all_kinds : kind list
+(** Every kind, once. *)
+
 type draft = {
   ts : float;
   op_id : Ids.t;

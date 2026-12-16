@@ -1,3 +1,4 @@
+open! Import
 open Cmdliner
 
 let version = "0.1.0"
@@ -143,7 +144,7 @@ let info =
 
 let discard_cmd = Cmd.v info discard_term
 let group = Cmd.group ~default:discard_term info commands
-let is_subcommand word = List.mem word Command.subcommands
+let is_subcommand word = List.mem ~equal:String.equal word Command.subcommands
 
 let cmd_for argv =
   match Array.to_list argv with
@@ -167,7 +168,7 @@ let dispatch ctx : Command.t -> _ = function
   | Purge { yes; anywhere; targets } -> Cmd_purge.run ctx ~yes ~anywhere targets
 
 let main (ctx : Ctx.t) argv =
-  if Env.get ctx Env.ddf_gc = Some "1" then
+  if Option.equal String.equal (Env.get ctx Env.ddf_gc) (Some "1") then
     match Gc.run_expired ctx (Store.resolve ctx) with
     | Ok _ -> Ctx.Exit_code.to_int `Ok
     | Error _ -> Ctx.Exit_code.to_int `Failed

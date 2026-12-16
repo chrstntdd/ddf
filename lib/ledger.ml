@@ -1,3 +1,5 @@
+open! Import
+
 type status = Restorable | Restored | Expired | Purged
 
 type item = {
@@ -19,6 +21,11 @@ type op = {
 
 type target = Op of op | Item of item
 
+let is_restorable (item : item) =
+  match item.status with
+  | Restorable -> true
+  | Restored | Expired | Purged -> false
+
 let status_of_kind : Events.kind -> status option = function
   | Discarded | Restore_failed -> Some Restorable
   | Restored -> Some Restored
@@ -27,27 +34,27 @@ let status_of_kind : Events.kind -> status option = function
   | Discard_failed | Gc_ran -> None
 
 let project events =
-  let discards = Hashtbl.create 64 and latest = Hashtbl.create 64 in
+  let discards = Ids.Table.create 64 and latest = Ids.Table.create 64 in
   let newer seq = function None -> true | Some (prev, _) -> seq > prev in
   let note (e : Events.t) =
     match (e.event.item_id, status_of_kind e.event.kind) with
     | None, _ | _, None -> ()
     | Some id, Some status -> (
-        if newer e.seq (Hashtbl.find_opt latest id) then
-          Hashtbl.replace latest id (e.seq, status);
-        match (e.event, Hashtbl.find_opt discards id) with
+        if newer e.seq (Ids.Table.find_opt latest id) then
+          Ids.Table.replace latest id (e.seq, status);
+        match (e.event, Ids.Table.find_opt discards id) with
         | { kind = Discarded; src = Some _; dest = Some _; _ }, None ->
-            Hashtbl.replace discards id e
+            Ids.Table.replace discards id e
         | { kind = Discarded; src = Some _; dest = Some _; _ }, Some prev
           when e.seq < prev.seq ->
-            Hashtbl.replace discards id e
+            Ids.Table.replace discards id e
         | _ -> ())
   in
   List.iter note events;
-  Hashtbl.fold
+  Ids.Table.fold
     (fun item_id (d : Events.t) acc ->
       let src = Option.get d.event.src and dest = Option.get d.event.dest in
-      let _, status = Hashtbl.find latest item_id in
+      let _, status = Ids.Table.find latest item_id in
       ( d.seq,
         {
           item_id;
@@ -86,7 +93,7 @@ let expiry_event (ctx : Ctx.t) (item : item) : Events.draft =
   }
 
 let check_restorable ctx (store : Store.t) db (item : item) =
-  if item.status = Restorable && dest_missing item.dest then (
+  if is_restorable item && dest_missing item.dest then (
     (match Events.append db (expiry_event ctx item) with
     | Ok () -> ()
     | Error msg ->
@@ -133,19 +140,19 @@ let load (ctx : Ctx.t) (store : Store.t) : view =
     | exception (Failure msg | Sqlite3.Error msg) -> note msg
 
 let ops items =
-  let order = ref [] and groups = Hashtbl.create 16 in
+  let order = ref [] and groups = Ids.Table.create 16 in
   List.iter
     (fun (item : item) ->
       let key = item.op_id in
-      match Hashtbl.find_opt groups key with
-      | Some members -> Hashtbl.replace groups key (item :: members)
+      match Ids.Table.find_opt groups key with
+      | Some members -> Ids.Table.replace groups key (item :: members)
       | None ->
           order := key :: !order;
-          Hashtbl.replace groups key [ item ])
+          Ids.Table.replace groups key [ item ])
     items;
   List.rev !order
   |> List.map (fun key ->
-         let items = Hashtbl.find groups key in
+         let items = Ids.Table.find groups key in
          let first = List.hd items in
          let discarded_at =
            List.fold_left
@@ -164,9 +171,9 @@ let in_scope scope (item : item) =
   | Under dir -> Paths.is_under ~root:dir item.src
 
 let restorable scope view =
-  List.filter (fun (i : item) -> i.status = Restorable && in_scope scope i) view
+  List.filter (fun i -> is_restorable i && in_scope scope i) view
 
-let find view id = List.find_opt (fun (i : item) -> i.item_id = id) view
+let find view id = List.find_opt (fun (i : item) -> Ids.equal i.item_id id) view
 
 let short view =
   let all = List.concat_map (fun (i : item) -> [ i.op_id; i.item_id ]) view in
@@ -178,11 +185,11 @@ let resolve_path ~cwd items arg =
   let src = Paths.resolve_lenient ~cwd arg in
   let newer best (i : item) =
     match best with
-    | Some (b : item) when b.discarded_at >= i.discarded_at -> best
+    | Some (b : item) when Float.O.(b.discarded_at >= i.discarded_at) -> best
     | _ -> Some i
   in
   items
-  |> List.filter (fun (i : item) -> i.status = Restorable && i.src = src)
+  |> List.filter (fun (i : item) -> is_restorable i && String.equal i.src src)
   |> List.fold_left newer None
   |> Option.fold ~none:Ids.Missing ~some:(fun i -> Ids.Unique (Item i))
 
@@ -195,10 +202,9 @@ let resolve_target ~cwd items arg =
   | found -> found
 
 let next_undo scope view =
-  let live (i : item) = i.status = Restorable in
   List.find_map
     (fun (o : op) ->
-      if List.exists (fun i -> live i && in_scope scope i) o.items then
-        Some { o with items = List.filter live o.items }
+      if List.exists (fun i -> is_restorable i && in_scope scope i) o.items then
+        Some { o with items = List.filter is_restorable o.items }
       else None)
     (ops view)

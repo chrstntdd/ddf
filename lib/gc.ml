@@ -1,3 +1,5 @@
+open! Import
+
 let retention = 3. *. 24. *. 60. *. 60.
 let gc_interval = 24. *. 60. *. 60.
 let ( let* ) = Result.bind
@@ -6,7 +8,7 @@ let attempt f =
   try Ok (f ())
   with Unix.Unix_error (e, _, arg) ->
     Error
-      (if arg = "" then Unix.error_message e
+      (if String.equal arg "" then Unix.error_message e
        else Printf.sprintf "%s: %s" arg (Unix.error_message e))
 
 let append db draft =
@@ -69,8 +71,9 @@ let check_dest (store : Store.t) (item : Ledger.item) =
   let dir = Filename.concat graveyard (Ids.to_string item.item_id) in
   let base = Filename.basename item.dest in
   if
-    base <> "." && base <> ".."
-    && item.dest = Filename.concat dir base
+    (not (String.equal base "."))
+    && (not (String.equal base ".."))
+    && String.equal item.dest (Filename.concat dir base)
     && Paths.is_under ~root:graveyard item.dest
   then Ok ()
   else
@@ -137,11 +140,11 @@ let clear_purging store =
   | _ -> [ dir ^ ": not a directory" ]
 
 let discarded_ids events =
-  let seen = Hashtbl.create 64 in
+  let seen = Ids.Table.create 64 in
   List.iter
     (fun (e : Events.t) ->
       match (e.event.kind, e.event.item_id) with
-      | Discarded, Some id -> Hashtbl.replace seen id ()
+      | Discarded, Some id -> Ids.Table.replace seen id ()
       | _ -> ())
     events;
   seen
@@ -154,10 +157,10 @@ let expired_orphans (ctx : Ctx.t) (store : Store.t) known =
       List.filter_map
         (fun name ->
           match Ids.of_string name with
-          | Some id when not (Hashtbl.mem known id) -> (
+          | Some id when not (Ids.Table.mem known id) -> (
               match Unix.lstat (Filename.concat store.graveyard name) with
               | { st_kind = S_DIR; st_ctime; _ }
-                when now -. st_ctime >= retention ->
+                when Float.O.(now -. st_ctime >= retention) ->
                   Some id
               | _ -> None
               | exception Unix.Unix_error _ -> None)
@@ -183,7 +186,7 @@ let gc_ran_event (ctx : Ctx.t) ~op_id : Events.draft =
   }
 
 let is_due (ctx : Ctx.t) (item : Ledger.item) =
-  ctx.now () -. item.discarded_at >= retention
+  Float.O.(ctx.now () -. item.discarded_at >= retention)
 
 let gc_pass ctx (store : Store.t) db =
   let op_id = Ids.generate () in
@@ -241,7 +244,7 @@ let is_due_for_gc (ctx : Ctx.t) (store : Store.t) =
   (not (Sys.file_exists store.db))
   ||
   match Events.with_db store.db Events.last_gc with
-  | Ok (Some ts) -> ctx.now () -. ts >= gc_interval
+  | Ok (Some ts) -> Float.O.(ctx.now () -. ts >= gc_interval)
   | Ok None | Error _ -> true
 
 let gc_environment root =

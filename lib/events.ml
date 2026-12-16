@@ -1,3 +1,5 @@
+open! Import
+
 type kind =
   | Discarded
   | Discard_failed
@@ -7,21 +9,28 @@ type kind =
   | Observed_expired
   | Gc_ran
 
-let kinds =
+let kind_to_string = function
+  | Discarded -> "discarded"
+  | Discard_failed -> "discard_failed"
+  | Restored -> "restored"
+  | Restore_failed -> "restore_failed"
+  | Purged -> "purged"
+  | Observed_expired -> "observed_expired"
+  | Gc_ran -> "gc_ran"
+
+let all_kinds =
   [
-    (Discarded, "discarded");
-    (Discard_failed, "discard_failed");
-    (Restored, "restored");
-    (Restore_failed, "restore_failed");
-    (Purged, "purged");
-    (Observed_expired, "observed_expired");
-    (Gc_ran, "gc_ran");
+    Discarded;
+    Discard_failed;
+    Restored;
+    Restore_failed;
+    Purged;
+    Observed_expired;
+    Gc_ran;
   ]
 
-let kind_to_string kind = List.assoc kind kinds
-
 let kind_of_string s =
-  List.find_map (fun (k, name) -> if name = s then Some k else None) kinds
+  List.find_opt (fun k -> String.equal (kind_to_string k) s) all_kinds
 
 type draft = {
   ts : float;
@@ -87,7 +96,7 @@ let configure db =
    busy_timeout set, so setup retries until the deadline. *)
 let rec configure_retrying ~deadline db =
   try configure db
-  with Busy _ when Unix.gettimeofday () < deadline ->
+  with Busy _ when Float.O.(Unix.gettimeofday () < deadline) ->
     Unix.sleepf 0.005;
     configure_retrying ~deadline db
 

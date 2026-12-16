@@ -1,3 +1,5 @@
+open! Import
+
 let is_confirm_line line =
   match String.lowercase_ascii (String.trim line) with
   | "y" | "yes" -> true

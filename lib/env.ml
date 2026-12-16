@@ -1,3 +1,5 @@
+open! Import
+
 type visibility = Documented | Platform | Internal
 type t = { name : string; doc : string; visibility : visibility }
 
@@ -25,6 +27,21 @@ let ddf_gc =
   }
 
 let all = [ ddf_home; xdg_data_home; ddf_gc ]
-let documented = List.filter (fun v -> v.visibility = Documented) all
-let user_facing = List.filter (fun v -> v.visibility <> Internal) all
+
+let documented =
+  List.filter
+    (fun v ->
+      match v.visibility with
+      | Documented -> true
+      | Platform | Internal -> false)
+    all
+
+let user_facing =
+  List.filter
+    (fun v ->
+      match v.visibility with
+      | Documented | Platform -> true
+      | Internal -> false)
+    all
+
 let get (ctx : Ctx.t) v = ctx.getenv v.name

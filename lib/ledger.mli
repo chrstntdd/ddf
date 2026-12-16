@@ -13,6 +13,8 @@ type item = {
   status : status;
 }
 
+val is_restorable : item -> bool
+
 type op = {
   op_id : Ids.t;
   argv : string;

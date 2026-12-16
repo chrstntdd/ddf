@@ -10,6 +10,10 @@ val of_string : string -> t option
 (** [Some id] when the string is exactly 16 lowercase hex characters. *)
 
 val to_string : t -> string
+val equal : t -> t -> bool
+val compare : t -> t -> int
+
+module Table : Hashtbl.S with type key = t
 
 val short : all:t list -> t -> string
 (** The shortest prefix of [id], at least 4 characters, that no other ID in

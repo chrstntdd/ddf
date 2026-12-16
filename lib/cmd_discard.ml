@@ -1,3 +1,5 @@
+open! Import
+
 type session = {
   ctx : Ctx.t;
   db : Events.db;
@@ -153,7 +155,9 @@ let move s ~item_id ~arg src =
       (try Unix.rmdir dir with Unix.Unix_error _ -> ());
       let detail = Unix.error_message e in
       let report =
-        if e = Unix.EXDEV then cross_volume arg else cannot_discard arg detail
+        match e with
+        | Unix.EXDEV -> cross_volume arg
+        | _ -> cannot_discard arg detail
       in
       fail s ~item_id ~src:(Some src) ~detail report;
       false
@@ -174,7 +178,7 @@ let preflight s ~first arg : (ready, failure) result =
   let item_id = Ids.generate () in
   let failure ?src ~detail report = Error { item_id; src; detail; report } in
   match Paths.resolve_src ~cwd:s.ctx.cwd arg with
-  | Error message when message = missing_message ->
+  | Error message when String.equal message missing_message ->
       failure ~detail:message (not_found ~first arg)
   | Error message -> failure ~detail:message (cannot_discard arg message)
   | Ok src when not (exists_at src) ->

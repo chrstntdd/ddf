@@ -1,3 +1,5 @@
+open! Import
+
 type kind = Env | Global
 type t = { kind : kind; root : string; db : string; graveyard : string }
 
@@ -18,7 +20,7 @@ let is_macos =
     | ic ->
         let name = String.trim (In_channel.input_all ic) in
         ignore (Unix.close_process_in ic);
-        name = "Darwin")
+        String.equal name "Darwin")
 
 let global_root (ctx : Ctx.t) =
   match non_empty (Env.get ctx Env.xdg_data_home) with

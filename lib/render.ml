@@ -1,3 +1,5 @@
+open! Import
+
 let minute = 60.
 let hour = 60. *. minute
 let day = 24. *. hour
@@ -5,19 +7,22 @@ let whole unit_ seconds = int_of_float (seconds /. unit_)
 
 let ago ~now at =
   let elapsed = now -. at in
-  if elapsed < minute then "just now"
-  else if elapsed < hour then Printf.sprintf "%dm ago" (whole minute elapsed)
-  else if elapsed < day then Printf.sprintf "%dh ago" (whole hour elapsed)
+  if Float.O.(elapsed < minute) then "just now"
+  else if Float.O.(elapsed < hour) then
+    Printf.sprintf "%dm ago" (whole minute elapsed)
+  else if Float.O.(elapsed < day) then
+    Printf.sprintf "%dh ago" (whole hour elapsed)
   else Printf.sprintf "%dd ago" (whole day elapsed)
 
 type expiry = Expired | Remaining of string
 
 let expiry ~now ~expires_at =
   let left = expires_at -. now in
-  if left <= 0. then Expired
-  else if left < minute then Remaining "<1m"
-  else if left < hour then Remaining (Printf.sprintf "%dm" (whole minute left))
-  else if left < day then
+  if Float.O.(left <= 0.) then Expired
+  else if Float.O.(left < minute) then Remaining "<1m"
+  else if Float.O.(left < hour) then
+    Remaining (Printf.sprintf "%dm" (whole minute left))
+  else if Float.O.(left < day) then
     Remaining
       (Printf.sprintf "%dh %dm" (whole hour left)
          (whole minute (Float.rem left hour)))

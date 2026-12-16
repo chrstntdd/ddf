@@ -1,3 +1,5 @@
+open! Import
+
 module Exit_code = struct
   type t = [ `Ok | `Failed | `Usage ]
   type outcome = [ `Ok | `Failed ]

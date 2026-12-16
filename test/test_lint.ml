@@ -278,6 +278,24 @@ let docs_show_only_commands_ddf_accepts () =
     "every ddf line in a code block parses" []
     (List.concat_map unparsable_commands docs)
 
+let import_line = "open! Import"
+
+let modules_without_import () =
+  ml_files ()
+  |> List.filter (fun f -> not (String.equal f "import.ml"))
+  |> List.filter (fun f ->
+         let first =
+           In_channel.with_open_bin
+             (Filename.concat lib_dir f)
+             In_channel.input_line
+         in
+         not (Option.equal String.equal first (Some import_line)))
+
+let every_module_opens_import () =
+  Alcotest.(check (list string))
+    "start the module with open! Import, which shadows polymorphic compare" []
+    (modules_without_import ())
+
 let () =
   Alcotest.run "Lint"
     [
@@ -289,6 +307,8 @@ let () =
             env_is_read_only_through_env;
           Alcotest.test_case "docs name only variables Env knows" `Quick
             docs_name_only_known_env_vars;
+          Alcotest.test_case "every module opens Import" `Quick
+            every_module_opens_import;
         ] );
       ( "docs",
         [

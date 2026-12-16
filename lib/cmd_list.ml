@@ -1,3 +1,5 @@
+open! Import
+
 let is_dir path =
   match Unix.lstat path with
   | { st_kind = S_DIR; _ } -> true
