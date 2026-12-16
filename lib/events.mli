@@ -46,7 +46,8 @@ val close : db -> unit
 
 val with_db : string -> (db -> 'a) -> ('a, string) result
 (** Opens the database, runs the function, and closes the database, also when
-    the function raises. *)
+    the function raises. Every function in this module reports failure through
+    its [result], so a callback built from them never raises. *)
 
 val append : db -> draft -> (unit, string) result
 
@@ -56,8 +57,11 @@ val append_if_latest :
     the events of the draft's item. [`Superseded] when another event for the
     item was written since, and nothing is appended. *)
 
-val all : db -> t list
-(** Every event, ordered by [seq]. *)
+val all : db -> (t list, string) result
+(** Every event, ordered by [seq]. A row this ddf cannot parse is skipped. *)
 
-val last_gc : db -> float option
+val last_gc : db -> (float option, string) result
 (** The [ts] of the newest [Gc_ran] event. *)
+
+val read : string -> (t list, string) result
+(** [all] over a database file, opened and closed around the read. *)

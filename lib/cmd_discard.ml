@@ -205,10 +205,18 @@ let refuse_batch s results =
           record_failure s ~item_id:f.item_id ~src:f.src ~detail:f.detail)
     results
 
-let log_ids db =
-  List.concat_map
-    (fun (e : Events.t) -> e.event.op_id :: Option.to_list e.event.item_id)
-    (Events.all db)
+(* Without the log, no prefix is known to be unique, so the whole ID shows. *)
+let short_op_id db op_id =
+  match Events.all db with
+  | Error _ -> Ids.to_string op_id
+  | Ok events ->
+      let all =
+        List.concat_map
+          (fun (e : Events.t) ->
+            e.event.op_id :: Option.to_list e.event.item_id)
+          events
+      in
+      Ids.short ~all op_id
 
 let summary (ctx : Ctx.t) (store : Store.t) ~short ~moved =
   let noun = if moved = 1 then "item" else "items" in
@@ -239,7 +247,7 @@ let run_in_store (ctx : Ctx.t) store ~force args db =
            ready)
   in
   (if moved > 0 then
-     let short = Ids.short ~all:(log_ids db) op_id in
+     let short = short_op_id db op_id in
      ctx.err (summary ctx store ~short ~moved));
   (moved = List.length args, moved)
 

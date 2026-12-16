@@ -11,9 +11,6 @@ let attempt f =
       (if String.equal arg "" then Unix.error_message e
        else Printf.sprintf "%s: %s" arg (Unix.error_message e))
 
-let append db draft =
-  try Events.append db draft with Failure msg | Sqlite3.Error msg -> Error msg
-
 let vanished = function Unix.ENOENT | Unix.ENOTDIR -> true | _ -> false
 
 let tolerate_vanished f =
@@ -97,7 +94,9 @@ let purged_event (ctx : Ctx.t) ~op_id ~item_id ~src ~dest ~detail : Events.draft
 
 let purge_claimed ctx db store ~op_id ~item_id ~src ~dest ~detail =
   let* from, into = claim store (Ids.to_string item_id) in
-  match append db (purged_event ctx ~op_id ~item_id ~src ~dest ~detail) with
+  match
+    Events.append db (purged_event ctx ~op_id ~item_id ~src ~dest ~detail)
+  with
   | Error msg ->
       (try Unix.rename into from with Unix.Unix_error _ -> ());
       Error ("could not record the purge: " ^ msg)
@@ -189,8 +188,9 @@ let is_due (ctx : Ctx.t) (item : Ledger.item) =
   Float.O.(ctx.now () -. item.discarded_at >= retention)
 
 let gc_pass ctx (store : Store.t) db =
+  let* events = Events.all db in
   let op_id = Ids.generate () in
-  let known = discarded_ids (Events.all db) in
+  let known = discarded_ids events in
   let failures = ref (clear_purging store) in
   let purged = ref 0 in
   let record label = function
@@ -205,7 +205,7 @@ let gc_pass ctx (store : Store.t) db =
   expired_orphans ctx store known
   |> List.iter (fun id ->
          record (Ids.to_string id) (purge_orphan ctx db store ~op_id id));
-  (match append db (gc_ran_event ctx ~op_id) with
+  (match Events.append db (gc_ran_event ctx ~op_id) with
   | Ok () -> ()
   | Error msg ->
       failures := ("could not record the gc run: " ^ msg) :: !failures);
@@ -236,14 +236,12 @@ let run_expired ctx (store : Store.t) =
   | exception Unix.Unix_error (e, _, _) when vanished e -> Ok 0
   | _ ->
       with_gc_lock store (fun () ->
-          match Events.with_db store.db (gc_pass ctx store) with
-          | Ok result -> result
-          | Error msg -> Error msg)
+          Result.join (Events.with_db store.db (gc_pass ctx store)))
 
 let is_due_for_gc (ctx : Ctx.t) (store : Store.t) =
   (not (Sys.file_exists store.db))
   ||
-  match Events.with_db store.db Events.last_gc with
+  match Result.join (Events.with_db store.db Events.last_gc) with
   | Ok (Some ts) -> Float.O.(ctx.now () -. ts >= gc_interval)
   | Ok None | Error _ -> true
 

@@ -39,7 +39,7 @@ let discard ?(ts = now -. 60.) ?(argv = "ddf x") ~root ~op ~item ~src payload =
     };
   dest
 
-let events (store : Store.t) = ok (Events.with_db store.db Events.all)
+let events (store : Store.t) = ok (Events.read store.db)
 
 let events_of_kind store kind =
   List.filter (fun (e : Events.t) -> e.event.kind = kind) (events store)

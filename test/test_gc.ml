@@ -31,7 +31,7 @@ let with_store f =
 let ctx_for ?(now = now0) dir (store : Store.t) =
   fst (Ts.ctx ~env:[ ("DDF_HOME", store.root) ] ~now ~cwd:dir ~home:dir ())
 
-let events (store : Store.t) = ok (Events.with_db store.db Events.all)
+let events (store : Store.t) = ok (Events.read store.db)
 
 let of_kind kind store =
   List.filter (fun (e : Events.t) -> e.event.kind = kind) (events store)
@@ -445,7 +445,7 @@ let pass_over_an_empty_graveyard_still_logs_gc_ran () =
            (events store));
       Alcotest.(check (option (float 0.)))
         "last_gc" (Some now0)
-        (ok (Events.with_db store.db Events.last_gc)))
+        (ok (Result.join (Events.with_db store.db Events.last_gc))))
 
 let missing_graveyard_is_a_quiet_no_op () =
   Ts.with_tmp_dir (fun dir ->

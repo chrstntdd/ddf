@@ -217,31 +217,36 @@ let row_to_event stmt =
         };
     }
 
-let step_rows db stmt f =
-  let rec loop () =
-    match Sqlite3.step stmt with
-    | Sqlite3.Rc.ROW ->
-        f stmt;
-        loop ()
-    | Sqlite3.Rc.DONE -> ()
-    | rc -> failwith (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db)
-  in
-  loop ()
+let rc_error db rc = Error (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db)
+
+let select db sql ~bind ~row =
+  try
+    with_stmt db sql (fun stmt ->
+        match bind stmt with
+        | Sqlite3.Rc.OK ->
+            let rec loop acc =
+              match Sqlite3.step stmt with
+              | Sqlite3.Rc.ROW ->
+                  loop
+                    (Option.fold ~none:acc ~some:(fun x -> x :: acc) (row stmt))
+              | Sqlite3.Rc.DONE -> Ok (List.rev acc)
+              | rc -> rc_error db rc
+            in
+            loop []
+        | rc -> rc_error db rc)
+  with Sqlite3.Error msg -> Error msg
 
 let all db =
-  with_stmt db
+  select db
     "SELECT seq, ts, op_id, item_id, kind, src, dest, cwd, argv, detail FROM \
-     events ORDER BY seq" (fun stmt ->
-      let acc = ref [] in
-      step_rows db stmt (fun stmt ->
-          Option.iter (fun e -> acc := e :: !acc) (row_to_event stmt));
-      List.rev !acc)
+     events ORDER BY seq"
+    ~bind:(fun _ -> Sqlite3.Rc.OK)
+    ~row:row_to_event
 
 let last_gc db =
-  with_stmt db "SELECT ts FROM events WHERE kind = ? ORDER BY seq DESC LIMIT 1"
-    (fun stmt ->
-      ignore (Sqlite3.bind_text stmt 1 (kind_to_string Gc_ran));
-      let result = ref None in
-      step_rows db stmt (fun stmt ->
-          result := Some (Sqlite3.column_double stmt 0));
-      !result)
+  select db "SELECT ts FROM events WHERE kind = ? ORDER BY seq DESC LIMIT 1"
+    ~bind:(fun stmt -> Sqlite3.bind_text stmt 1 (kind_to_string Gc_ran))
+    ~row:(fun stmt -> Some (Sqlite3.column_double stmt 0))
+  |> Result.map (function [] -> None | ts :: _ -> Some ts)
+
+let read path = Result.join (with_db path all)

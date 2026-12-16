@@ -219,7 +219,7 @@ let test_append_if_latest_skips_a_superseded_item () =
           Alcotest.(check (list kind_t))
             "kinds"
             [ Discarded; Restored; Observed_expired ]
-            (List.map (fun (e : Events.t) -> e.event.kind) (Events.all db))))
+            (List.map (fun (e : Events.t) -> e.event.kind) (ok (Events.all db)))))
 
 let test_append_waits_for_a_competing_writer () =
   with_db_path (fun path ->
@@ -256,7 +256,7 @@ let test_reopen_keeps_events () =
       with_db_ok path (fun db -> append_ok db (draft ~op:2 ()));
       let seen =
         with_db_ok path (fun db ->
-            List.map (fun (e : Events.t) -> e.seq) (Events.all db))
+            List.map (fun (e : Events.t) -> e.seq) (ok (Events.all db)))
       in
       Alcotest.(check (list int)) "seqs" [ 1; 2 ] seen;
       Alcotest.(check string)
@@ -275,7 +275,7 @@ let test_round_trips_every_kind () =
       let stored =
         with_db_ok path (fun db ->
             List.iter (append_ok db) drafts;
-            Events.all db)
+            ok (Events.all db))
       in
       Alcotest.(check (list draft_t))
         "drafts" drafts
@@ -287,7 +287,7 @@ let test_round_trips_optional_fields_when_none () =
       let stored =
         with_db_ok path (fun db ->
             append_ok db d;
-            Events.all db)
+            ok (Events.all db))
       in
       Alcotest.(check (list draft_t))
         "draft" [ d ]
@@ -306,7 +306,7 @@ let test_round_trips_optional_fields_when_set () =
       let stored =
         with_db_ok path (fun db ->
             append_ok db d;
-            Events.all db)
+            ok (Events.all db))
       in
       Alcotest.(check (list draft_t))
         "draft" [ d ]
@@ -323,7 +323,7 @@ let test_round_trips_hostile_text_and_fractional_ts () =
       let stored =
         with_db_ok path (fun db ->
             append_ok db d;
-            Events.all db)
+            ok (Events.all db))
       in
       Alcotest.(check (list draft_t))
         "draft" [ d ]
@@ -335,7 +335,7 @@ let test_append_never_rewrites_earlier_rows () =
       with_db_ok path (fun db ->
           append_ok db first;
           append_ok db (draft ~op:2 ~argv:"second" ()));
-      let stored = with_db_ok path Events.all in
+      let stored = ok (Events.read path) in
       Alcotest.(check (list draft_t))
         "first row intact" [ first ]
         (List.filteri
@@ -349,7 +349,7 @@ let test_all_orders_by_seq () =
             List.iter
               (fun ts -> append_ok db (draft ~ts ~op:(int_of_float ts) ()))
               [ 30.; 10.; 20. ];
-            Events.all db)
+            ok (Events.all db))
       in
       Alcotest.(check (list int))
         "seqs" [ 1; 2; 3 ]
@@ -360,14 +360,14 @@ let test_all_orders_by_seq () =
 
 let test_all_on_empty_log_is_empty () =
   with_db_path (fun path ->
-      Alcotest.(check int) "events" 0 (List.length (with_db_ok path Events.all)))
+      Alcotest.(check int) "events" 0 (List.length (ok (Events.read path))))
 
 let test_last_gc_is_none_without_gc () =
   with_db_path (fun path ->
       let result =
         with_db_ok path (fun db ->
             append_ok db (draft ~kind:Discarded ~item:1 ());
-            Events.last_gc db)
+            ok (Events.last_gc db))
       in
       Alcotest.(check (option (float 0.))) "last_gc" None result)
 
@@ -378,7 +378,7 @@ let test_last_gc_picks_newest_gc_ran () =
             append_ok db (draft ~kind:Gc_ran ~ts:100. ~op:1 ());
             append_ok db (draft ~kind:Gc_ran ~ts:300. ~op:2 ());
             append_ok db (draft ~kind:Discarded ~ts:900. ~item:1 ~op:3 ());
-            Events.last_gc db)
+            ok (Events.last_gc db))
       in
       Alcotest.(check (option (float 0.))) "last_gc" (Some 300.) result)
 
@@ -412,7 +412,7 @@ let test_with_db_closes_when_callback_raises () =
         (Result.is_error (Events.append db (draft ())));
       let argvs =
         with_db_ok path (fun db ->
-            List.map (fun (e : Events.t) -> e.event.argv) (Events.all db))
+            List.map (fun (e : Events.t) -> e.event.argv) (ok (Events.all db)))
       in
       Alcotest.(check (list string))
         "reopen sees the earlier append" [ "before raise" ] argvs)
@@ -472,7 +472,7 @@ let test_concurrent_processes_append_without_losing_events () =
         "child exit codes"
         (List.init children (fun _ -> 0))
         statuses;
-      let stored = with_db_ok path Events.all in
+      let stored = ok (Events.read path) in
       Alcotest.(check int)
         "total events" (children * per_child) (List.length stored);
       Alcotest.(check (list int))

@@ -22,7 +22,7 @@ let record (store : Store.t) drafts =
     (Events.with_db store.db (fun db ->
          List.iter (fun d -> ok (Events.append db d)) drafts))
 
-let events (store : Store.t) = ok (Events.with_db store.db Events.all)
+let events (store : Store.t) = ok (Events.read store.db)
 
 let purged_ids store =
   events store

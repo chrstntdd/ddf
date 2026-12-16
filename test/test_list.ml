@@ -47,7 +47,7 @@ let discard fx ~ts ~argv ~op ~item ~src node =
   append fx Discarded ~op ~item ~src ~dest ~ts ~argv ();
   dest
 
-let events fx = ok (Events.with_db (store_of fx).db Events.all)
+let events fx = ok (Events.read (store_of fx).db)
 
 let count_kind fx kind =
   List.length

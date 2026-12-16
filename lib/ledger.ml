@@ -140,8 +140,10 @@ let load (ctx : Ctx.t) (store : Store.t) : view =
   if not (Sys.file_exists store.db) then []
   else
     let read db =
-      Events.all db |> project_with_latest
-      |> List.map (check_restorable ctx store db)
+      Events.all db
+      |> Result.map (fun events ->
+             project_with_latest events
+             |> List.map (check_restorable ctx store db))
     in
     let note msg =
       Report.print ctx
@@ -157,10 +159,9 @@ let load (ctx : Ctx.t) (store : Store.t) : view =
              ]);
       []
     in
-    match Events.with_db store.db read with
+    match Result.join (Events.with_db store.db read) with
     | Ok items -> items
     | Error msg -> note msg
-    | exception (Failure msg | Sqlite3.Error msg) -> note msg
 
 let ops items =
   let order = ref [] and groups = Ids.Table.create 16 in

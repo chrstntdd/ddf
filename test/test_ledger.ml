@@ -65,7 +65,7 @@ let write_events (store : Store.t) drafts =
     (Events.with_db store.db (fun db ->
          List.iter (fun d -> ok (Events.append db d)) drafts))
 
-let read_events (store : Store.t) = ok (Events.with_db store.db Events.all)
+let read_events (store : Store.t) = ok (Events.read store.db)
 let kinds_of events = List.map (fun (e : Events.t) -> e.event.kind) events
 
 let count_kind kind events =

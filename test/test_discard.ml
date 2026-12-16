@@ -33,7 +33,7 @@ let run ?env ?(force = false) w args =
   }
 
 let events_at root =
-  match Events.with_db (root // "ddf.db") Events.all with
+  match Events.read (root // "ddf.db") with
   | Ok events -> List.map (fun (e : Events.t) -> e.event) events
   | Error e -> failwith e
 
