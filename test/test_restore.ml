@@ -293,6 +293,23 @@ let test_conflict_restores_to_a_sibling_and_logs_it () =
             | None -> false)
       | _ -> Alcotest.fail "expected one restored event")
 
+let test_empty_dir_at_the_original_path_is_kept () =
+  with_fixture (fun fx ->
+      let src = in_work fx "node_modules" in
+      T.mkdir_p src;
+      ignore
+        (discard ~root:fx.root ~op:op_a ~item:"7f3a9c1e00000000" ~src
+           (Dir [ ("pkg.json", "discarded") ]));
+      let r = restore fx [ "node_modules" ] in
+      let sibling = src ^ ".restored-7f3a9c1e" in
+      check_code "exit" Ok r;
+      Alcotest.(check bool)
+        "original still empty" false
+        (T.exists (Filename.concat src "pkg.json"));
+      Alcotest.(check string)
+        "sibling" "discarded"
+        (T.read_file (Filename.concat sibling "pkg.json")))
+
 let test_failure_keeps_other_items_and_logs_restore_failed () =
   with_fixture (fun fx ->
       let blocked = in_work fx "blocked.txt" in
@@ -589,6 +606,8 @@ let () =
         [
           Alcotest.test_case "conflict restores to a sibling and logs it" `Quick
             test_conflict_restores_to_a_sibling_and_logs_it;
+          Alcotest.test_case "an empty directory at the original path is kept"
+            `Quick test_empty_dir_at_the_original_path_is_kept;
           Alcotest.test_case
             "a failure keeps other items and logs restore_failed" `Quick
             test_failure_keeps_other_items_and_logs_restore_failed;

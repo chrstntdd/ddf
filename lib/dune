@@ -1,4 +1,7 @@
 (library
  (name lib)
  (package lib)
+ (foreign_stubs
+  (language c)
+  (names fs_stubs))
  (libraries unix sqlite3 cmdliner))

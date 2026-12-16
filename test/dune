@@ -1,6 +1,7 @@
 (tests
  (names
   test_ids
+  test_fs
   test_paths
   test_prompt
   test_events

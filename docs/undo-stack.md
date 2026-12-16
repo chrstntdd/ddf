@@ -167,6 +167,7 @@ Restores single items or whole operations by ID or path.
 - Missing parent directories are created. The output and the event `detail` name them: `restored a/b/c (created a/b)`.
 - If the original path exists, the item is restored next to it as `<name>.restored-<first 8 chars of item_id>`:
   `restored src/foo.ts → src/foo.ts.restored-7f3a9c1e (original path exists)`
+- A restore never replaces anything, an empty directory included. The move is one exclusive rename (`renamex_np` with `RENAME_EXCL` on macOS, `renameat2` with `RENAME_NOREPLACE` on Linux), so a path created after ddf looks is still safe. On a filesystem without the flag, ddf checks first and then renames.
 - Items without a conflict are restored even when others in the same operation fail. Any failure exits 1.
 - Two restores of one item at the same time: the second `rename` fails, and ddf reports `already restored`.
 

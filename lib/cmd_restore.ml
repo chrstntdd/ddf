@@ -15,11 +15,6 @@ type batch = {
 
 type tally = { restored : int; failed : bool }
 
-let exists path =
-  match Unix.lstat path with
-  | _ -> true
-  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> false
-
 let make_parents dir =
   let created = ref [] in
   let rec go dir =
@@ -37,29 +32,26 @@ let make_parents dir =
 let sibling_of (item : Ledger.item) =
   item.src ^ ".restored-" ^ String.sub (Ids.to_string item.item_id) 0 8
 
-let pick_target (item : Ledger.item) =
-  if not (exists item.src) then Ok (item.src, None)
-  else
-    let sibling = sibling_of item in
-    if exists sibling then
-      Error (Printf.sprintf "%s exists and so does %s" item.src sibling)
-    else Ok (sibling, Some sibling)
+let place (item : Ledger.item) =
+  match Fs.rename_noreplace item.dest item.src with
+  | () -> `In_place
+  | exception Unix.Unix_error (Unix.EEXIST, _, _) -> (
+      let sibling = sibling_of item in
+      match Fs.rename_noreplace item.dest sibling with
+      | () -> `Beside sibling
+      | exception Unix.Unix_error (Unix.EEXIST, _, _) -> `Both_taken sibling)
 
 let move (item : Ledger.item) =
   try
     let created = make_parents (Filename.dirname item.src) in
-    match pick_target item with
-    | Error msg -> Failed msg
-    | Ok (target, sibling) -> (
-        match Unix.rename item.dest target with
-        | () ->
-            Restored
-              (match sibling with
-              | None -> In_place { created }
-              | Some s -> Beside s)
-        | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
-            (* a concurrent restore moved the item first *)
-            Unavailable Was_restored)
+    match place item with
+    | `In_place -> Restored (In_place { created })
+    | `Beside sibling -> Restored (Beside sibling)
+    | `Both_taken sibling ->
+        Failed (Printf.sprintf "%s exists and so does %s" item.src sibling)
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
+        (* a concurrent restore moved the item first *)
+        Unavailable Was_restored
   with Unix.Unix_error (err, _, _) -> Failed (Unix.error_message err)
 
 let detail_of = function

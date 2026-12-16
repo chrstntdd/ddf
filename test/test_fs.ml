@@ -1,0 +1,47 @@
+open Lib
+module T = Test_support
+
+let ( // ) = Filename.concat
+
+let expect_eexist ~src ~dst =
+  match Fs.rename_noreplace src dst with
+  | () -> Alcotest.fail "renamed over an existing path"
+  | exception Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+
+let test_moves_to_a_free_path () =
+  T.with_tmp_dir (fun d ->
+      T.write_file (d // "a") "x";
+      Fs.rename_noreplace (d // "a") (d // "b");
+      Alcotest.(check bool) "src gone" false (T.exists (d // "a"));
+      Alcotest.(check string) "dst" "x" (T.read_file (d // "b")))
+
+let test_refuses_an_existing_file () =
+  T.with_tmp_dir (fun d ->
+      T.write_file (d // "a") "new";
+      T.write_file (d // "b") "old";
+      expect_eexist ~src:(d // "a") ~dst:(d // "b");
+      Alcotest.(check string) "dst kept" "old" (T.read_file (d // "b"));
+      Alcotest.(check string) "src kept" "new" (T.read_file (d // "a")))
+
+let test_refuses_an_empty_directory () =
+  T.with_tmp_dir (fun d ->
+      T.mkdir_p (d // "a");
+      T.write_file (d // "a" // "f") "x";
+      T.mkdir_p (d // "b");
+      expect_eexist ~src:(d // "a") ~dst:(d // "b");
+      Alcotest.(check bool) "dst still empty" false (T.exists (d // "b" // "f"));
+      Alcotest.(check bool) "src kept" true (T.exists (d // "a" // "f")))
+
+let () =
+  Alcotest.run "Fs"
+    [
+      ( "rename_noreplace",
+        [
+          Alcotest.test_case "moves to a free path" `Quick
+            test_moves_to_a_free_path;
+          Alcotest.test_case "refuses an existing file" `Quick
+            test_refuses_an_existing_file;
+          Alcotest.test_case "refuses an empty directory" `Quick
+            test_refuses_an_empty_directory;
+        ] );
+    ]
