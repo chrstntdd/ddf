@@ -43,6 +43,8 @@ static int rename_noreplace(const char *src, const char *dst) {
 
 CAMLprim value ddf_rename_noreplace(value src, value dst) {
   CAMLparam2(src, dst);
+  caml_unix_check_path(src, "rename_noreplace");
+  caml_unix_check_path(dst, "rename_noreplace");
   char *s = caml_stat_strdup(String_val(src));
   char *d = caml_stat_strdup(String_val(dst));
   caml_enter_blocking_section();
