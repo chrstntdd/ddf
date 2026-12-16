@@ -149,7 +149,9 @@ If you are sure, run:
 
 The report suggests `ddf -f` for every reason except the filesystem root, the home directory and the store. For the store it points at `ddf purge --anywhere` instead.
 
-A missing path is not a guard case. ddf reports it, moves the other items, and exits 1.
+A missing path is not a guard case, and `-f` does not skip it. ddf checks every path (exists, then the guard) before it moves any. If any path fails, ddf prints a report for each failure, moves nothing, and exits 1. A mistyped or old command word such as `ddf restore x` therefore never discards `x`. When the first argument is missing and has no `/`, its report says ddf read it as a path and lists the commands.
+
+Once every path passes, ddf moves them in order. If a move then fails (another volume, a store that is not writable), the items already moved stay moved, ddf logs the failure, and exits 1.
 
 ## GC
 

@@ -80,7 +80,23 @@ The guard and missing paths.
   
   I cannot find 'nope'.
   
+  Hint: I read 'nope' as a path. The commands are undo, list, purge.
+  
   [1]
+
+Any bad path stops the whole batch, so a mistyped command never discards its arguments.
+
+  $ echo keep > x
+  $ run ddf restore x
+  -- PATH NOT FOUND
+  
+  I cannot find 'restore'.
+  
+  Hint: I read 'restore' as a path. The commands are undo, list, purge.
+  
+  [1]
+  $ cat x
+  keep
 
 DDF_HOME picks another store, and the summary names it.
 

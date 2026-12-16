@@ -204,14 +204,22 @@ let test_summary_names_a_ddf_home_store_relative_to_cwd () =
         ]
         r.err)
 
-let missing_report arg =
+let missing_report ?(read_as_path = false) arg =
   [ "-- PATH NOT FOUND"; ""; Printf.sprintf "I cannot find '%s'." arg; "" ]
+  @
+  if read_as_path then
+    [
+      Printf.sprintf
+        "Hint: I read '%s' as a path. The commands are undo, list, purge." arg;
+      "";
+    ]
+  else []
 
 let test_missing_path_exits_1_and_logs_a_failure () =
   with_world (fun w ->
       let r = run w [ "nope" ] in
       check_int "exit code" 1 r.code;
-      check_strings "stderr" (missing_report "nope") r.err;
+      check_strings "stderr" (missing_report ~read_as_path:true "nope") r.err;
       match events w with
       | [ e ] ->
           check_string "kind" "discard_failed" (Events.kind_to_string e.kind);
@@ -235,27 +243,62 @@ let test_force_does_not_skip_missing_paths () =
   with_world (fun w ->
       let r = run ~force:true w [ "nope" ] in
       check_int "exit code" 1 r.code;
-      check_strings "stderr" (missing_report "nope") r.err;
+      check_strings "stderr" (missing_report ~read_as_path:true "nope") r.err;
       check_strings "events" [ "discard_failed" ] (kinds (events w)))
 
-let test_partial_failure_keeps_moved_items_and_exits_1 () =
+let test_missing_path_among_others_moves_none () =
   with_world (fun w ->
       T.write_file (w.cwd // "a") "";
       T.write_file (w.cwd // "c") "";
       let r = run w [ "a"; "nope"; "c" ] in
       check_int "exit code" 1 r.code;
-      check_bool "a moved" false (T.exists (w.cwd // "a"));
-      check_bool "c moved" false (T.exists (w.cwd // "c"));
-      check_strings "events in argument order"
-        [ "discarded"; "discard_failed"; "discarded" ]
+      check_bool "a kept" true (T.exists (w.cwd // "a"));
+      check_bool "c kept" true (T.exists (w.cwd // "c"));
+      check_strings "events" [ "discard_failed" ] (kinds (events w));
+      check_strings "stderr" (missing_report "nope") r.err)
+
+let test_an_old_verb_discards_nothing () =
+  with_world (fun w ->
+      T.write_file (w.cwd // "x") "keep";
+      let r = run w [ "restore"; "x" ] in
+      check_int "exit code" 1 r.code;
+      check_string "x untouched" "keep" (T.read_file (w.cwd // "x"));
+      check_strings "events" [ "discard_failed" ] (kinds (events w));
+      check_strings "stderr" (missing_report ~read_as_path:true "restore") r.err)
+
+let test_every_failing_path_is_reported_before_exiting () =
+  with_world (fun w ->
+      T.write_file (w.cwd // "a") "";
+      let r = run w [ "nope"; "a"; "gone" ] in
+      check_int "exit code" 1 r.code;
+      check_bool "a kept" true (T.exists (w.cwd // "a"));
+      check_strings "events"
+        [ "discard_failed"; "discard_failed" ]
         (kinds (events w));
       check_strings "stderr"
-        (missing_report "nope"
-        @ [
-            summary_line ~target:(" → " ^ w.root) ~count:2
-              ~short:(short_op w.root);
-          ])
+        (missing_report ~read_as_path:true "nope" @ missing_report "gone")
         r.err)
+
+let test_rename_failure_mid_batch_keeps_earlier_moves () =
+  if Unix.getuid () = 0 then Alcotest.skip ()
+  else
+    with_world (fun w ->
+        let locked = w.cwd // "locked" in
+        T.write_file (locked // "f") "";
+        T.write_file (w.cwd // "a") "";
+        T.write_file (w.cwd // "c") "";
+        Unix.chmod locked 0o555;
+        Fun.protect
+          ~finally:(fun () -> Unix.chmod locked 0o755)
+          (fun () ->
+            let r = run w [ "a"; "locked/f"; "c" ] in
+            check_int "exit code" 1 r.code;
+            check_bool "a moved" false (T.exists (w.cwd // "a"));
+            check_bool "f kept" true (T.exists (locked // "f"));
+            check_bool "c moved" false (T.exists (w.cwd // "c"));
+            check_strings "events in argument order"
+              [ "discarded"; "discard_failed"; "discarded" ]
+              (kinds (events w))))
 
 let test_a_failed_item_never_becomes_restorable () =
   with_world (fun w ->
@@ -363,17 +406,15 @@ let guard_bypassed_by_force c () =
       check_bool "path moved" false (T.exists path);
       check_strings "events" [ "discarded" ] (kinds (events w)))
 
-let test_guard_refusal_does_not_stop_the_other_items () =
+let test_guard_refusal_moves_none () =
   with_world (fun w ->
       T.write_file (w.cwd // "a") "";
       T.mkdir_p (w.cwd // "repo" // ".git");
       let r = run w [ "repo"; "a" ] in
       check_int "exit code" 1 r.code;
-      check_bool "a moved" false (T.exists (w.cwd // "a"));
+      check_bool "a kept" true (T.exists (w.cwd // "a"));
       check_bool "repo kept" true (T.exists (w.cwd // "repo"));
-      check_strings "events"
-        [ "discard_failed"; "discarded" ]
-        (kinds (events w)))
+      check_strings "events" [ "discard_failed" ] (kinds (events w)))
 
 let test_unusable_store_exits_1_with_the_ddf_home_hint () =
   with_world (fun w ->
@@ -490,8 +531,12 @@ let () =
             test_missing_parent_exits_1_and_logs_a_failure_without_src;
           case "-f does not skip a missing path"
             test_force_does_not_skip_missing_paths;
-          case "keeps moved items and exits 1 when one item fails"
-            test_partial_failure_keeps_moved_items_and_exits_1;
+          case "moves nothing when one path is missing"
+            test_missing_path_among_others_moves_none;
+          case "discards nothing for an old verb followed by a file"
+            test_an_old_verb_discards_nothing;
+          case "reports every failing path"
+            test_every_failing_path_is_reported_before_exiting;
           case "never makes a failed item restorable"
             test_a_failed_item_never_becomes_restorable;
         ] );
@@ -509,13 +554,15 @@ let () =
               else None)
             guard_cases
         @ [
-            case "still discards the other items when one is refused"
-              test_guard_refusal_does_not_stop_the_other_items;
+            case "moves nothing when one path is refused"
+              test_guard_refusal_moves_none;
           ] );
       ( "failures",
         [
           case "exits 1 with the DDF_HOME hint when the store is unusable"
             test_unusable_store_exits_1_with_the_ddf_home_hint;
+          case "keeps earlier moves when a rename fails mid-batch"
+            test_rename_failure_mid_batch_keeps_earlier_moves;
           case "reports the error and removes the item dir when rename fails"
             test_rename_failure_reports_the_error_and_removes_the_item_dir;
           case "fails with the volume message for a cross-volume source"
