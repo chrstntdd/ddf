@@ -32,17 +32,12 @@ let suggests_a_command =
   Str.regexp
     (Printf.sprintf {|\(.*[^a-z_]\)?\(ddf \(%s\)\|-[a-z]\b\|--[a-z]\)|} words)
 
-(* Arguments to other programs, not ddf flags. *)
-let foreign_flags = [ ("store.ml", "-s") ]
-
 let hand_typed_commands () =
   ml_files ()
   |> List.filter (fun f -> not (List.mem f [ "cli.ml"; "command.ml" ]))
   |> List.concat_map (fun f ->
          string_literals (read (Filename.concat lib_dir f))
-         |> List.filter (fun s ->
-                Str.string_match suggests_a_command s 0
-                && not (List.mem (f, s) foreign_flags))
+         |> List.filter (fun s -> Str.string_match suggests_a_command s 0)
          |> List.map (fun s -> Printf.sprintf "%s: %S" f s))
 
 let no_hand_typed_commands () =

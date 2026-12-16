@@ -59,3 +59,12 @@ CAMLprim value ddf_rename_noreplace(value src, value dst) {
   }
   CAMLreturn(Val_unit);
 }
+
+CAMLprim value ddf_is_macos(value unit) {
+  (void)unit;
+#if defined(__APPLE__)
+  return Val_true;
+#else
+  return Val_false;
+#endif
+}

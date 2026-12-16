@@ -22,21 +22,12 @@ let of_root kind root =
 
 let non_empty = function Some "" | None -> None | Some s -> Some s
 
-let is_macos =
-  lazy
-    (match Unix.open_process_args_in "uname" [| "uname"; "-s" |] with
-    | exception Unix.Unix_error _ -> false
-    | ic ->
-        let name = String.trim (In_channel.input_all ic) in
-        ignore (Unix.close_process_in ic);
-        String.equal name "Darwin")
-
 let global_root (ctx : Ctx.t) =
   match non_empty (Env.get ctx Env.xdg_data_home) with
   | Some xdg -> Filename.concat xdg "ddf"
   | None ->
       let data =
-        if Lazy.force is_macos then
+        if Platform.is_macos () then
           Filename.concat ctx.home "Library/Application Support"
         else Filename.concat ctx.home ".local/share"
       in
