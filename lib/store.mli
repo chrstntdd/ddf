@@ -17,7 +17,8 @@ val global_root : Ctx.t -> string
     macOS and [~/.local/share/ddf] elsewhere. *)
 
 val resolve : Ctx.t -> t
-(** [$DDF_HOME], else the global store. Touches nothing on disk. *)
+(** [$DDF_HOME], resolved against [ctx.cwd] when relative, else the global
+    store. Touches nothing on disk. *)
 
 val ensure : t -> (unit, Report.t) result
 (** Creates [root] and [graveyard] when missing, and checks that [graveyard] is

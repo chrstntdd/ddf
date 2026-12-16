@@ -47,6 +47,13 @@ let test_resolve_prefers_ddf_home_over_global () =
         (Store.of_root Env (Filename.concat tmp "env-store"))
         (Store.resolve ctx))
 
+let test_resolve_makes_a_relative_ddf_home_absolute () =
+  with_world (fun ~tmp:_ ~home ~work ->
+      let ctx = ctx_of ~env:[ ("DDF_HOME", "store") ] ~cwd:work ~home () in
+      Alcotest.check store_t "under cwd"
+        (Store.of_root Env (Filename.concat work "store"))
+        (Store.resolve ctx))
+
 let test_resolve_falls_back_to_global () =
   with_world (fun ~tmp ~home ~work ->
       let env = [ ("XDG_DATA_HOME", Filename.concat tmp "xdg") ] in
@@ -177,6 +184,8 @@ let () =
         [
           case "prefers DDF_HOME over the global store"
             test_resolve_prefers_ddf_home_over_global;
+          case "makes a relative DDF_HOME absolute"
+            test_resolve_makes_a_relative_ddf_home_absolute;
           case "falls back to the global store"
             test_resolve_falls_back_to_global;
           case "treats an empty DDF_HOME as unset"

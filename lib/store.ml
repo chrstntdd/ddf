@@ -33,6 +33,8 @@ let global_root (ctx : Ctx.t) =
 
 let resolve (ctx : Ctx.t) =
   match non_empty (ctx.getenv "DDF_HOME") with
+  | Some root when Filename.is_relative root ->
+      of_root Env (Filename.concat ctx.cwd root)
   | Some root -> of_root Env root
   | None -> of_root Global (global_root ctx)
 

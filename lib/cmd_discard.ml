@@ -99,7 +99,11 @@ let refusal arg reason =
   let hint : Report.block list =
     match reason with
     | Root | Home -> []
-    | Store_dir -> [ Text "To empty the graveyard, use `ddf purge`." ]
+    | Store_dir ->
+        [
+          Text "To empty the graveyard, run:";
+          Indented [ "ddf purge --anywhere" ];
+        ]
     | Cwd_or_ancestor | Home_toplevel | Git_root ->
         [
           Text "If you are sure, run:";

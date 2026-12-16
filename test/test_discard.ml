@@ -348,7 +348,8 @@ let guard_refuses c () =
           check_bool "does not suggest -f" false suggested
       | _ -> check_bool "suggests -f" true suggested);
       if c.reason = Store_dir then
-        check_bool "points at purge" true (contains (T.prose r.err) "ddf purge");
+        check_bool "points at purge --anywhere" true
+          (List.mem "    ddf purge --anywhere" r.err);
       check_strings "events" [ "discard_failed" ] (kinds (events w));
       let e = List.hd (events w) in
       check_opt "detail" (Some (Guard.describe c.reason)) e.detail;
