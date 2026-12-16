@@ -32,6 +32,20 @@ let test_refuses_an_empty_directory () =
       Alcotest.(check bool) "dst still empty" false (T.exists (d // "b" // "f"));
       Alcotest.(check bool) "src kept" true (T.exists (d // "a" // "f")))
 
+let test_refuses_a_path_with_a_nul_byte () =
+  T.with_tmp_dir (fun d ->
+      T.write_file (d // "a") "x";
+      (match Fs.rename_noreplace (d // "a\000ignored") (d // "b") with
+      | () -> Alcotest.fail "renamed a path cut short at its NUL byte"
+      | exception Unix.Unix_error _ -> ());
+      (match Fs.rename_noreplace (d // "a") (d // "b\000ignored") with
+      | () -> Alcotest.fail "renamed to a path cut short at its NUL byte"
+      | exception Unix.Unix_error _ -> ());
+      Alcotest.(check bool) "src kept" true (T.exists (d // "a"));
+      Alcotest.(check bool)
+        "nothing at the cut-short dst" false
+        (T.exists (d // "b")))
+
 let () =
   Alcotest.run "Fs"
     [
@@ -43,5 +57,7 @@ let () =
             test_refuses_an_existing_file;
           Alcotest.test_case "refuses an empty directory" `Quick
             test_refuses_an_empty_directory;
+          Alcotest.test_case "refuses a path with a NUL byte" `Quick
+            test_refuses_a_path_with_a_nul_byte;
         ] );
     ]
