@@ -326,6 +326,29 @@ let one_failing_item_is_reported_and_the_rest_are_purged () =
       check_exists "victim kept" true outside;
       check_exists "good item removed" false good.dir)
 
+let discard_with_home ~cwd ~home_var paths =
+  let ctx, _ =
+    Ts.ctx
+      ~env:[ ("DDF_HOME", home_var) ]
+      ~cwd ~home:cwd ~argv:("ddf" :: paths) ()
+  in
+  Cmd_discard.run ctx ~force:false paths
+
+let a_store_named_two_ways_purges_its_items () =
+  Ts.with_tmp_dir (fun dir ->
+      Ts.write_file (Filename.concat dir "a") "a";
+      check_exit "discarded" `Ok
+        (discard_with_home ~cwd:dir ~home_var:"./s" [ "a" ]);
+      let code, _, err =
+        run ~yes:true ~anywhere:true ~env:[ ("DDF_HOME", "s") ] ~cwd:dir []
+      in
+      check_exit "purged" `Ok code;
+      Alcotest.check string_list "no report" [] (Ts.headers err);
+      Alcotest.check string_list "graveyard is empty" []
+        (Sys.readdir (Filename.concat dir "s/graveyard")
+        |> Array.to_list
+        |> List.filter (fun n -> not (String.starts_with ~prefix:"." n))))
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "Purge"
@@ -371,5 +394,7 @@ let () =
             a_store_that_does_not_exist_has_nothing_to_purge;
           case "one failing item is reported and the rest are purged"
             one_failing_item_is_reported_and_the_rest_are_purged;
+          case "a store named two ways purges its items"
+            a_store_named_two_ways_purges_its_items;
         ] );
     ]

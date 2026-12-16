@@ -592,6 +592,23 @@ let main_with_ddf_gc_runs_one_silent_pass_and_ignores_argv () =
         "silent" []
         (Ts.lines io.out @ Ts.lines io.err))
 
+let an_item_discarded_through_another_spelling_expires () =
+  Ts.with_tmp_dir (fun dir ->
+      Ts.write_file (Filename.concat dir "a") "a";
+      let discard, _ =
+        Ts.ctx
+          ~env:[ ("DDF_HOME", "./s") ]
+          ~now:now0 ~cwd:dir ~home:dir ~argv:[ "ddf"; "a" ] ()
+      in
+      ignore (Cmd_discard.run discard ~force:false [ "a" ]);
+      let gc, _ =
+        Ts.ctx
+          ~env:[ ("DDF_HOME", "s") ]
+          ~now:after_retention ~cwd:dir ~home:dir ()
+      in
+      Alcotest.check result_t "purged" (Ok 1)
+        (Gc.run_expired gc (Store.resolve gc)))
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "Gc"
@@ -606,6 +623,8 @@ let () =
             young_item_survives_while_old_one_is_purged;
           case "a purged item has purged status in the ledger"
             purged_item_has_purged_status_in_the_ledger;
+          case "an item discarded through another spelling expires"
+            an_item_discarded_through_another_spelling_expires;
         ] );
       ( "safety",
         [
