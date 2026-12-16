@@ -76,7 +76,7 @@ The guard and missing paths.
   
   If you are sure, run:
   
-      ddf -y .
+      ddf -f .
   
   [2]
   $ run ddf nope
@@ -84,10 +84,7 @@ The guard and missing paths.
   
   I cannot find 'nope'.
   
-  Hint: Pass -y to skip missing paths. It also skips the safety checks.
-  
   [1]
-  $ ddf -y nope
 
 DDF_HOME picks another store, and the summary names it.
 

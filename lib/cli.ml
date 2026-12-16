@@ -1,7 +1,7 @@
 open Cmdliner
 
 type command =
-  | Discard of { interactive : bool; yolo : bool; paths : string list }
+  | Discard of { force : bool; paths : string list }
   | Undo of { targets : string list }
   | List of { anywhere : bool }
   | Purge of { yes : bool; anywhere : bool; targets : string list }
@@ -27,17 +27,13 @@ let anywhere_flag =
           "Look at every operation, not only those under the current directory.")
 
 let discard_term =
-  let interactive =
+  let force =
     Arg.(
       value & flag
-      & info [ "i" ]
-          ~doc:"Ask before each item. ddf only asks when stdin is a terminal.")
-  in
-  let yolo =
-    Arg.(
-      value & flag
-      & info [ "y"; "yolo" ]
-          ~doc:"Ignore missing paths and skip the safety guard.")
+      & info [ "f"; "force" ]
+          ~doc:
+            "Discard paths the guard protects, such as a git repository root \
+             or the current directory.")
   in
   let paths =
     Arg.(
@@ -45,9 +41,7 @@ let discard_term =
       & info [] ~docv:"PATH"
           ~doc:"A file or directory to discard. At least one is required.")
   in
-  Term.(
-    const (fun interactive yolo paths -> Discard { interactive; yolo; paths })
-    $ interactive $ yolo $ paths)
+  Term.(const (fun force paths -> Discard { force; paths }) $ force $ paths)
 
 let undo_cmd =
   let targets =
@@ -145,7 +139,7 @@ let info =
     ~man:
       ([
          `S Manpage.s_synopsis;
-         `P "$(b,ddf) [$(b,-i)] [$(b,-y)] $(i,PATH)...";
+         `P "$(b,ddf) [$(b,-f)] $(i,PATH)...";
          `P "$(b,ddf) $(i,COMMAND) [$(i,OPTION)]... [$(i,ARG)]...";
        ]
       @ description
@@ -181,8 +175,7 @@ let parse argv =
   | Error `Exn -> Error 1
 
 let dispatch ctx = function
-  | Discard { interactive; yolo; paths } ->
-      Cmd_discard.run ctx ~interactive ~yolo paths
+  | Discard { force; paths } -> Cmd_discard.run ctx ~force paths
   | Undo { targets } -> Cmd_undo.run ctx targets
   | List { anywhere } -> Cmd_list.run ctx ~anywhere
   | Purge { yes; anywhere; targets } -> Cmd_purge.run ctx ~yes ~anywhere targets

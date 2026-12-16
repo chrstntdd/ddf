@@ -1,16 +1,11 @@
-type outcome =
-  | Moved
-  | Skipped
-  | Failed_with of string
-  | Refused_by of Guard.reason
+type outcome = Moved | Failed_with of string | Refused_by of Guard.reason
 
 type session = {
   ctx : Ctx.t;
   db : Events.db;
   store : Store.t;
   op_id : Ids.t;
-  interactive : bool;
-  yolo : bool;
+  force : bool;
 }
 
 let missing_message = Unix.error_message Unix.ENOENT
@@ -55,13 +50,7 @@ let fail s ~item_id ~src ~detail report =
 
 let not_found arg =
   Report.make "PATH NOT FOUND"
-    Report.
-      [
-        Text (Printf.sprintf "I cannot find '%s'." arg);
-        Text
-          "Hint: Pass -y to skip missing paths. It also skips the safety \
-           checks.";
-      ]
+    Report.[ Text (Printf.sprintf "I cannot find '%s'." arg) ]
 
 let cannot_discard arg detail =
   Report.make "CANNOT DISCARD"
@@ -115,7 +104,7 @@ let refusal arg reason =
     | Cwd_or_ancestor | Home_toplevel | Git_root ->
         [
           Text "If you are sure, run:";
-          Indented [ "ddf -y " ^ Report.shell_word arg ];
+          Indented [ "ddf -f " ^ Report.shell_word arg ];
         ]
   in
   Report.make "PROTECTED PATH" (because :: hint)
@@ -159,28 +148,22 @@ let move s ~item_id ~arg src =
 let exists_at path =
   match Unix.lstat path with _ -> true | exception Unix.Unix_error _ -> false
 
-let wants_discard s arg =
-  (not (s.interactive && s.ctx.stdin_tty))
-  || Prompt.confirm s.ctx (Printf.sprintf "discard '%s'?" arg)
-
 let discard_resolved s ~item_id ~arg src =
   if not (exists_at src) then
-    if s.yolo then Skipped
-    else fail s ~item_id ~src:(Some src) ~detail:missing_message (not_found arg)
+    fail s ~item_id ~src:(Some src) ~detail:missing_message (not_found arg)
   else
     let reason =
-      if s.yolo then None
+      if s.force then None
       else Guard.check ~home:s.ctx.home ~cwd:s.ctx.cwd ~store:s.store src
     in
     match reason with
     | Some reason -> refuse s ~item_id ~arg ~src reason
-    | None -> if wants_discard s arg then move s ~item_id ~arg src else Skipped
+    | None -> move s ~item_id ~arg src
 
 let discard_one s arg =
   let item_id = Ids.generate () in
   match Paths.resolve_src ~cwd:s.ctx.cwd arg with
   | Ok src -> discard_resolved s ~item_id ~arg src
-  | Error message when s.yolo && message = missing_message -> Skipped
   | Error message when message = missing_message ->
       fail s ~item_id ~src:None ~detail:message (not_found arg)
   | Error message ->
@@ -213,9 +196,9 @@ let summary (ctx : Ctx.t) (store : Store.t) ~short ~moved =
   Printf.sprintf "discarded %d %s%s (op %s) · undo: ddf undo %s" moved noun
     target short short
 
-let run_in_store (ctx : Ctx.t) store ~interactive ~yolo args db =
+let run_in_store (ctx : Ctx.t) store ~force args db =
   let op_id = Ids.generate () in
-  let s = { ctx; db; store; op_id; interactive; yolo } in
+  let s = { ctx; db; store; op_id; force } in
   let outcomes =
     List.rev (List.fold_left (fun acc a -> discard_one s a :: acc) [] args)
   in
@@ -225,7 +208,7 @@ let run_in_store (ctx : Ctx.t) store ~interactive ~yolo args db =
      ctx.err (summary ctx store ~short ~moved));
   (outcomes, moved)
 
-let run (ctx : Ctx.t) ~interactive ~yolo args : Ctx.Exit_code.t =
+let run (ctx : Ctx.t) ~force args : Ctx.Exit_code.t =
   let store = Store.resolve ctx in
   match Store.ensure store with
   | Error report ->
@@ -234,7 +217,7 @@ let run (ctx : Ctx.t) ~interactive ~yolo args : Ctx.Exit_code.t =
   | Ok () -> (
       match
         Events.with_db store.db (fun db ->
-            run_in_store ctx store ~interactive ~yolo args db)
+            run_in_store ctx store ~force args db)
       with
       | Error message ->
           Report.print ctx

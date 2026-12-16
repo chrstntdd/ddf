@@ -1,7 +1,7 @@
 (** Command-line parsing and dispatch. *)
 
 type command =
-  | Discard of { interactive : bool; yolo : bool; paths : string list }
+  | Discard of { force : bool; paths : string list }
   | Undo of { targets : string list }
   | List of { anywhere : bool }
   | Purge of { yes : bool; anywhere : bool; targets : string list }

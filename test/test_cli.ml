@@ -4,9 +4,9 @@ let quote s = Printf.sprintf "%S" s
 let quoted_list xs = "[" ^ String.concat "; " (List.map quote xs) ^ "]"
 
 let show = function
-  | Ok (Cli.Discard { interactive; yolo; paths }) ->
-      Printf.sprintf "Discard { interactive = %b; yolo = %b; paths = %s }"
-        interactive yolo (quoted_list paths)
+  | Ok (Cli.Discard { force; paths }) ->
+      Printf.sprintf "Discard { force = %b; paths = %s }" force
+        (quoted_list paths)
   | Ok (Cli.Undo { targets }) ->
       Printf.sprintf "Undo { targets = %s }" (quoted_list targets)
   | Ok (Cli.List { anywhere }) ->
@@ -19,9 +19,7 @@ let show = function
 let result_t =
   Alcotest.testable (fun ppf r -> Format.pp_print_string ppf (show r)) ( = )
 
-let discards ?(interactive = false) ?(yolo = false) paths =
-  Ok (Cli.Discard { interactive; yolo; paths })
-
+let discards ?(force = false) paths = Ok (Cli.Discard { force; paths })
 let undoes targets = Ok (Cli.Undo { targets })
 let lists ?(anywhere = false) () = Ok (Cli.List { anywhere })
 
@@ -37,18 +35,9 @@ let discard_cases =
     ( "several paths are all discarded",
       [ "a"; "b"; "c" ],
       discards [ "a"; "b"; "c" ] );
-    ("-i sets interactive", [ "-i"; "a" ], discards ~interactive:true [ "a" ]);
-    ("-y sets yolo", [ "-y"; "a" ], discards ~yolo:true [ "a" ]);
-    ("--yolo sets yolo", [ "--yolo"; "a" ], discards ~yolo:true [ "a" ]);
-    ( "-i and -y combine",
-      [ "-i"; "-y"; "a" ],
-      discards ~interactive:true ~yolo:true [ "a" ] );
-    ( "short flags bundle",
-      [ "-iy"; "a" ],
-      discards ~interactive:true ~yolo:true [ "a" ] );
-    ( "a flag may follow the path",
-      [ "a"; "-i" ],
-      discards ~interactive:true [ "a" ] );
+    ("-f sets force", [ "-f"; "a" ], discards ~force:true [ "a" ]);
+    ("--force sets force", [ "--force"; "a" ], discards ~force:true [ "a" ]);
+    ("a flag may follow the path", [ "a"; "-f" ], discards ~force:true [ "a" ]);
     ("pur is a path, not purge", [ "pur" ], discards [ "pur" ]);
     ("und is a path, not undo", [ "und" ], discards [ "und" ]);
     ("lis is a path, not list", [ "lis" ], discards [ "lis" ]);
@@ -69,11 +58,11 @@ let discard_cases =
     ("./undo is a path", [ "./undo" ], discards [ "./undo" ]);
     ("node_modules is a path", [ "node_modules" ], discards [ "node_modules" ]);
     ( "a flag first does not turn the next word into a subcommand",
-      [ "-i"; "pur" ],
-      discards ~interactive:true [ "pur" ] );
-    ( "-y before a subcommand name discards that name",
-      [ "-y"; "undo" ],
-      discards ~yolo:true [ "undo" ] );
+      [ "-f"; "pur" ],
+      discards ~force:true [ "pur" ] );
+    ( "-f before a subcommand name discards that name",
+      [ "-f"; "undo" ],
+      discards ~force:true [ "undo" ] );
   ]
 
 let undo_cases =
@@ -123,17 +112,17 @@ let usage_error_cases =
     ( "an unknown flag before a path is a usage error",
       [ "--bogus"; "a" ],
       usage_error );
-    ("-i without a path is a usage error", [ "-i" ], usage_error);
-    ("-y without a path is a usage error", [ "-y" ], usage_error);
+    ("-f without a path is a usage error", [ "-f" ], usage_error);
+    ("discard has no -i", [ "-i"; "a" ], usage_error);
+    ("discard has no -y", [ "-y"; "a" ], usage_error);
     ( "an unknown flag on undo is a usage error",
       [ "undo"; "--bogus" ],
       usage_error );
     ("undo has no --anywhere", [ "undo"; "--anywhere" ], usage_error);
     ("undo has no -y", [ "undo"; "-y" ], usage_error);
     ("list takes no arguments", [ "list"; "x" ], usage_error);
-    ("list has no --yolo", [ "list"; "--yolo" ], usage_error);
-    ("purge has no --yolo", [ "purge"; "--yolo" ], usage_error);
-    ("purge has no -i", [ "purge"; "-i" ], usage_error);
+    ("list has no --force", [ "list"; "--force" ], usage_error);
+    ("purge has no -f", [ "purge"; "-f" ], usage_error);
     ("purge has no --expired", [ "purge"; "--expired" ], usage_error);
     ( "purge --anywhere with a target is a usage error",
       [ "purge"; "--anywhere"; "9c1e" ],

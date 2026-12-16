@@ -21,13 +21,10 @@ let with_world f =
 
 type result = { ctx : Ctx.t; code : int; out : string list; err : string list }
 
-let run ?env ?(yolo = false) ?(interactive = false) ?stdin_tty ?input w args =
+let run ?env ?(force = false) w args =
   let env = Option.value env ~default:[ ("DDF_HOME", w.root) ] in
-  let ctx, io =
-    T.ctx ~env ?stdin_tty ?input ~argv:("ddf" :: args) ~cwd:w.cwd ~home:w.home
-      ()
-  in
-  let code = Cmd_discard.run ctx ~interactive ~yolo args in
+  let ctx, io = T.ctx ~env ~argv:("ddf" :: args) ~cwd:w.cwd ~home:w.home () in
+  let code = Cmd_discard.run ctx ~force args in
   {
     ctx;
     code = Ctx.Exit_code.to_int code;
@@ -213,14 +210,7 @@ let test_summary_names_a_ddf_home_store_relative_to_cwd () =
         r.err)
 
 let missing_report arg =
-  [
-    "-- PATH NOT FOUND";
-    "";
-    Printf.sprintf "I cannot find '%s'." arg;
-    "";
-    "Hint: Pass -y to skip missing paths. It also skips the safety checks.";
-    "";
-  ]
+  [ "-- PATH NOT FOUND"; ""; Printf.sprintf "I cannot find '%s'." arg; "" ]
 
 let test_missing_path_exits_1_and_logs_a_failure () =
   with_world (fun w ->
@@ -246,12 +236,12 @@ let test_missing_parent_exits_1_and_logs_a_failure_without_src () =
           check_string "kind" "discard_failed" (Events.kind_to_string e.kind)
       | other -> Alcotest.failf "expected one event, got %d" (List.length other))
 
-let test_yolo_skips_missing_paths_silently () =
+let test_force_does_not_skip_missing_paths () =
   with_world (fun w ->
-      let r = run ~yolo:true w [ "nope"; "no/such/file" ] in
-      check_int "exit code" 0 r.code;
-      check_strings "stderr" [] r.err;
-      check_strings "events" [] (kinds (events w)))
+      let r = run ~force:true w [ "nope" ] in
+      check_int "exit code" 1 r.code;
+      check_strings "stderr" (missing_report "nope") r.err;
+      check_strings "events" [ "discard_failed" ] (kinds (events w)))
 
 let test_partial_failure_keeps_moved_items_and_exits_1 () =
   with_world (fun w ->
@@ -354,11 +344,11 @@ let guard_refuses c () =
         (contains (T.prose r.err)
            (Printf.sprintf "I will not discard '%s' because %s." c.arg
               (Guard.describe c.reason)));
-      let suggested = List.mem ("    ddf -y " ^ c.arg) r.err in
+      let suggested = List.mem ("    ddf -f " ^ c.arg) r.err in
       (match c.reason with
       | Root | Home | Store_dir ->
-          check_bool "does not suggest -y" false suggested
-      | _ -> check_bool "suggests -y" true suggested);
+          check_bool "does not suggest -f" false suggested
+      | _ -> check_bool "suggests -f" true suggested);
       if c.reason = Store_dir then
         check_bool "points at purge" true (contains (T.prose r.err) "ddf purge");
       check_strings "events" [ "discard_failed" ] (kinds (events w));
@@ -367,11 +357,11 @@ let guard_refuses c () =
       check_opt "src" (Some path) e.src;
       check_strings "graveyard empty" [] (graveyard_entries w))
 
-let guard_bypassed_by_yolo c () =
+let guard_bypassed_by_force c () =
   with_world (fun w ->
       c.setup w;
       let path = resolved w c in
-      let r = run ~yolo:true w [ c.arg ] in
+      let r = run ~force:true w [ c.arg ] in
       check_int "exit code" 0 r.code;
       check_bool "path moved" false (T.exists path);
       check_strings "events" [ "discarded" ] (kinds (events w)))
@@ -387,64 +377,6 @@ let test_guard_refusal_does_not_stop_the_other_items () =
       check_strings "events"
         [ "discard_failed"; "discarded" ]
         (kinds (events w)))
-
-let prompt_lines r = List.filter (String.starts_with ~prefix:"discard '") r.err
-
-let test_interactive_with_a_tty_skips_on_n_without_logging () =
-  with_world (fun w ->
-      T.write_file (w.cwd // "a") "";
-      let r = run ~interactive:true ~stdin_tty:true ~input:[ "n" ] w [ "a" ] in
-      check_int "exit code" 0 r.code;
-      check_bool "kept" true (T.exists (w.cwd // "a"));
-      check_strings "events" [] (kinds (events w));
-      check_strings "stderr is the prompt only" [ "discard 'a'? [y/N]" ] r.err)
-
-let test_interactive_with_a_tty_moves_on_y () =
-  with_world (fun w ->
-      T.write_file (w.cwd // "a") "";
-      let r = run ~interactive:true ~stdin_tty:true ~input:[ "y" ] w [ "a" ] in
-      check_int "exit code" 0 r.code;
-      check_bool "moved" false (T.exists (w.cwd // "a"));
-      check_strings "events" [ "discarded" ] (kinds (events w));
-      check_strings "prompts" [ "discard 'a'? [y/N]" ] (prompt_lines r))
-
-let test_interactive_asks_once_per_item () =
-  with_world (fun w ->
-      T.write_file (w.cwd // "a") "";
-      T.write_file (w.cwd // "b") "";
-      let r =
-        run ~interactive:true ~stdin_tty:true ~input:[ "y"; "n" ] w [ "a"; "b" ]
-      in
-      check_int "exit code" 0 r.code;
-      check_bool "a moved" false (T.exists (w.cwd // "a"));
-      check_bool "b kept" true (T.exists (w.cwd // "b"));
-      check_strings "events" [ "discarded" ] (kinds (events w));
-      check_strings "prompts"
-        [ "discard 'a'? [y/N]"; "discard 'b'? [y/N]" ]
-        (prompt_lines r))
-
-let test_interactive_n_keeps_going_to_the_next_item () =
-  with_world (fun w ->
-      T.write_file (w.cwd // "a") "";
-      T.write_file (w.cwd // "b") "";
-      let r =
-        run ~interactive:true ~stdin_tty:true ~input:[ "n"; "y" ] w [ "a"; "b" ]
-      in
-      check_int "exit code" 0 r.code;
-      check_bool "a kept" true (T.exists (w.cwd // "a"));
-      check_bool "b moved" false (T.exists (w.cwd // "b"));
-      check_strings "events" [ "discarded" ] (kinds (events w));
-      check_strings "prompts"
-        [ "discard 'a'? [y/N]"; "discard 'b'? [y/N]" ]
-        (prompt_lines r))
-
-let test_interactive_without_a_tty_moves_without_asking () =
-  with_world (fun w ->
-      T.write_file (w.cwd // "a") "";
-      let r = run ~interactive:true ~stdin_tty:false ~input:[ "n" ] w [ "a" ] in
-      check_int "exit code" 0 r.code;
-      check_bool "moved" false (T.exists (w.cwd // "a"));
-      check_strings "prompts" [] (prompt_lines r))
 
 let test_unusable_store_exits_1_with_the_ddf_home_hint () =
   with_world (fun w ->
@@ -559,8 +491,8 @@ let () =
             test_missing_path_exits_1_and_logs_a_failure;
           case "exits 1 and logs a failure without src for a missing parent"
             test_missing_parent_exits_1_and_logs_a_failure_without_src;
-          case "skips missing paths silently with -y"
-            test_yolo_skips_missing_paths_silently;
+          case "-f does not skip a missing path"
+            test_force_does_not_skip_missing_paths;
           case "keeps moved items and exits 1 when one item fails"
             test_partial_failure_keeps_moved_items_and_exits_1;
           case "never makes a failed item restorable"
@@ -575,26 +507,14 @@ let () =
               if c.bypass then
                 Some
                   (case
-                     ("-y bypasses the guard for " ^ c.name)
-                     (guard_bypassed_by_yolo c))
+                     ("-f bypasses the guard for " ^ c.name)
+                     (guard_bypassed_by_force c))
               else None)
             guard_cases
         @ [
             case "still discards the other items when one is refused"
               test_guard_refusal_does_not_stop_the_other_items;
           ] );
-      ( "interactive",
-        [
-          case "skips on n without logging when stdin is a TTY"
-            test_interactive_with_a_tty_skips_on_n_without_logging;
-          case "moves on y when stdin is a TTY"
-            test_interactive_with_a_tty_moves_on_y;
-          case "asks once per item" test_interactive_asks_once_per_item;
-          case "n on one item still asks about the next"
-            test_interactive_n_keeps_going_to_the_next_item;
-          case "moves without asking when stdin is not a TTY"
-            test_interactive_without_a_tty_moves_without_asking;
-        ] );
       ( "failures",
         [
           case "exits 1 with the DDF_HOME hint when the store is unusable"

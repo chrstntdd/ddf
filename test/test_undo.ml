@@ -606,8 +606,7 @@ let discard_then_undo_restores_any_tree =
           let args = List.map fst tops in
           let discarded =
             run_with ~env:fx.env ~argv:("ddf" :: args) ~cwd:fx.work ~home:fx.dir
-              (fun ctx ->
-                Cmd_discard.run ctx ~interactive:false ~yolo:false args)
+              (fun ctx -> Cmd_discard.run ctx ~force:false args)
           in
           let emptied = snapshot fx.work = D [] in
           let undone = undo fx in
