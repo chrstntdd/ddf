@@ -274,6 +274,7 @@ let spawn_detached ~exe ~argv ~env =
       | 0 ->
           (try
              ignore (Unix.setsid ());
+             Unix.chdir "/";
              if Unix.fork () = 0 then (
                (try
                   Unix.dup2 ~cloexec:false null Unix.stdin;
