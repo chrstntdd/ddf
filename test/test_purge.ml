@@ -1,4 +1,4 @@
-open Lib
+open Ddf
 module Ts = Test_support
 
 let ok = function Ok v -> v | Error e -> Alcotest.failf "unexpected: %s" e

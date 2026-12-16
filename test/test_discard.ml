@@ -1,4 +1,4 @@
-open Lib
+open Ddf
 module T = Test_support
 
 type world = { tmp : string; home : string; cwd : string; root : string }

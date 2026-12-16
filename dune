@@ -1,4 +1,4 @@
 (mdx
  (files README.md)
- (package test)
+ (package ddf)
  (deps %{bin:ddf}))

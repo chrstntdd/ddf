@@ -1,4 +1,4 @@
-open Lib
+open Ddf
 open Test_support
 
 let check_s = Alcotest.(check string)

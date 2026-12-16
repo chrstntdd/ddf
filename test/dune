@@ -16,15 +16,15 @@
   test_list
   test_purge
   test_gc)
- (package test)
- (libraries lib test_support alcotest qcheck-core qcheck-alcotest unix))
+ (package ddf)
+ (libraries ddf test_support alcotest qcheck-core qcheck-alcotest unix))
 
 (test
  (name test_lint)
- (package test)
+ (package ddf)
  (deps
   %{project_root}/README.md
   %{project_root}/docs/undo-stack.md
   cram/help.t
   (glob_files %{project_root}/lib/*.ml))
- (libraries lib alcotest str))
+ (libraries ddf alcotest str))

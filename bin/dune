@@ -1,5 +1,5 @@
 (executable
  (package ddf)
- (name ddf)
+ (name main)
  (public_name ddf)
- (libraries lib))
+ (libraries ddf))

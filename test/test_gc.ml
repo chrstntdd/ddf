@@ -1,4 +1,4 @@
-open Lib
+open Ddf
 module Ts = Test_support
 
 let holder_var = "DDF_TEST_LOCK_HOLDER"

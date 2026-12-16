@@ -1,6 +1,5 @@
 (library
- (name lib)
- (package lib)
+ (name ddf)
  (foreign_stubs
   (language c)
   (names fs_stubs))

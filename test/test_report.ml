@@ -1,4 +1,4 @@
-open Lib
+open Ddf
 
 let strings = Alcotest.(list string)
 

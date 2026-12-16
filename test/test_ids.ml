@@ -1,4 +1,4 @@
-open Lib
+open Ddf
 module G = QCheck2.Gen
 
 let generate_is_valid_and_distinct () =

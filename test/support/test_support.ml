@@ -64,7 +64,7 @@ let ctx ?(env = []) ?(now = 1_700_000_000.) ?(stdin_tty = false)
     Buffer.add_char buf '\n'
   in
   ( {
-      Lib.Ctx.cwd;
+      Ddf.Ctx.cwd;
       home;
       getenv = (fun k -> List.assoc_opt k env);
       now = (fun () -> now);
@@ -85,7 +85,7 @@ let id_gen =
   let+ tail =
     string_size ~gen:(map (String.get hex) (int_bound 15)) (return 8)
   in
-  Option.get (Lib.Ids.of_string (head ^ tail))
+  Option.get (Ddf.Ids.of_string (head ^ tail))
 
 let qcheck ?(count = 300) name gen ?print prop =
   QCheck_alcotest.to_alcotest (QCheck2.Test.make ~name ~count ?print gen prop)

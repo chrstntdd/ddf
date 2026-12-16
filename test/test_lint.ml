@@ -28,7 +28,7 @@ let string_literals source =
   scan 0 []
 
 let suggests_a_command =
-  let words = String.concat {|\|\|} ("-" :: Lib.Command.subcommands) in
+  let words = String.concat {|\|\|} ("-" :: Ddf.Command.subcommands) in
   Str.regexp
     (Printf.sprintf {|\(.*[^a-z_]\)?\(ddf \(%s\)\|-[a-z]\b\|--[a-z]\)|} words)
 
@@ -74,7 +74,7 @@ let env_names_in text =
   in
   List.sort_uniq compare (from 0 [])
 
-let names vars = List.map (fun (v : Lib.Env.t) -> v.name) vars
+let names vars = List.map (fun (v : Ddf.Env.t) -> v.name) vars
 
 let unknown_env_names ~known path =
   env_names_in (read path)
@@ -96,10 +96,10 @@ let env_is_read_only_through_env () =
 let docs_name_only_known_env_vars () =
   Alcotest.(check (list string))
     "the README names no internal variable" []
-    (unknown_env_names ~known:(names Lib.Env.user_facing) "../README.md");
+    (unknown_env_names ~known:(names Ddf.Env.user_facing) "../README.md");
   Alcotest.(check (list string))
     "the spec names only variables in Env" []
-    (unknown_env_names ~known:(names Lib.Env.all) "../docs/undo-stack.md")
+    (unknown_env_names ~known:(names Ddf.Env.all) "../docs/undo-stack.md")
 
 type flag = {
   command : string;
@@ -264,7 +264,7 @@ let ddf_commands path =
 let unparsable_commands path =
   ddf_commands path
   |> List.filter (fun (_, words) ->
-         match Lib.Cli.parse (Array.of_list words) with
+         match Ddf.Cli.parse (Array.of_list words) with
          | Ok _ | Error `Ok -> false
          | Error (`Failed | `Usage) -> true)
   |> List.map (fun (line, _) -> Printf.sprintf "%s: %s" path line)
