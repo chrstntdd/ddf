@@ -13,55 +13,67 @@ I wanted to try out OCaml 5 and with the new stable `eio` library. Also, clearin
 
 ## Usage
 
-The main form of input is a list of directories and/or files as a space separated list of arguments.
+Pass the files and directories to discard. Each one moves into a graveyard with a single `rename`, so a discard takes the same time at any size.
 
-For best results, compose with `fd` or `find` to ensure correctly matching items on your file system.
-
-Cleanup `node_modules` across a monorepo
-
+<!-- Setup for the examples below. mdx runs it; readers never see it.
 ```sh
+$ rm -rf demo demo-store && mkdir -p demo/node_modules/pkg demo/dist
+```
+-->
+
+<!-- $MDX dir=demo,set-DDF_HOME=../demo-store -->
+```sh
+$ ddf node_modules dist
+discarded 2 items (op ...
+```
+
+`ddf undo` restores the newest discard. Run it again to step further back.
+
+<!-- $MDX dir=demo -->
+```sh
+$ ddf undo
+restored node_modules
+restored dist
+restored 2 items from op ...
+```
+
+`ddf list` shows what you can restore under the current directory, newest first. Add `--anywhere` to see the whole store.
+
+<!-- $MDX dir=demo -->
+```sh
+$ ddf dist
+discarded 1 item (op ...
+$ ddf list
+op ...
+...
+```
+
+Restore one item by its ID or its path.
+
+<!-- $MDX dir=demo -->
+```sh
+$ ddf undo dist
+restored dist
+restored 1 item from op ...
+```
+
+Free the space now instead of waiting 3 days. `ddf purge` deletes what `ddf list` shows, after it asks. Pass `-y` when no one is at the terminal.
+
+<!-- $MDX dir=demo -->
+```sh
+$ ddf node_modules
+discarded 1 item (op ...
+$ ddf purge -y
+purged 1 item
+```
+
+Compose with `fd` or `find` to pick paths, for example every `node_modules` in a monorepo:
+
+```shell
 ddf $(fd -t d -d 3 -a --no-ignore --prune node_modules)
 ```
 
-Cleanup local opam/dune deps
-
-```sh
-ddf _opam _build
-```
-
-Undo the last discard under the current directory.
-
-```sh
-ddf undo
-```
-
-See what can be restored, then restore one item by ID or by path.
-
-```sh
-ddf list
-ddf restore node_modules
-```
-
-Free the space now instead of waiting 3 days.
-
-```sh
-ddf purge
-```
-
-Get help.
-
-```sh
-ddf --help
-ddf undo --help
-```
-
-### Where discarded items go
-
-`ddf` moves each item with a single `rename` into a graveyard on the same volume, so a discard is instant at any size. After 3 days, `ddf` deletes the item in the background.
-
-The graveyard is in `~/Library/Application Support/ddf` on macOS and `~/.local/share/ddf` elsewhere. A `.ddf/` directory in the current directory or a parent takes precedence, and `DDF_HOME` overrides both. Use `DDF_HOME` when an agent's sandbox cannot write to your home directory.
-
-See [docs/undo-stack.md](docs/undo-stack.md) for the full design.
+`ddf --help` and `ddf <command> --help` describe every command and option.
 
 ## Setup
 
@@ -73,7 +85,7 @@ See [docs/undo-stack.md](docs/undo-stack.md) for the full design.
 
 2. Create a local switch with `opam`
 
-   ```sh
+   ```shell
    opam switch create . --deps-only --with-test
    ```
 
@@ -82,16 +94,16 @@ See [docs/undo-stack.md](docs/undo-stack.md) for the full design.
    You will be prompted along the process.
 
 3. Build CLI with `dune` from the local switch
-   ```sh
+   ```shell
    opam exec -- dune build bin
    ```
 4. Verify `ddf.exe`
 
-   ```sh
+   ```shell
    eza --tree ./_build/default
    ```
 
-   ```sh
+   ```text
    ./_build/default
    ├── bin
    │  ├── ddf.exe # 👈
@@ -117,7 +129,7 @@ See [docs/undo-stack.md](docs/undo-stack.md) for the full design.
 
 For production, be sure to include the release flag:
 
-```sh
+```shell
 opam exec -- dune build --profile release bin
 ```
 
@@ -125,17 +137,15 @@ opam exec -- dune build --profile release bin
 
 Run `dune` in watch mode to get a fast development feedback loop.
 
-```sh
+```shell
 opam exec -- dune exec bin/ddf.exe --watch -- --help
 ```
 
 ## Testing
 
-Tests are organied into their own dune project.
+`dune runtest` runs the Alcotest suites, the cram tests in `test/cram`, and the examples in this README.
 
-Currently, unit tests with Alcoltest are used.
-
-```sh
+```shell
 opam exec -- dune runtest
 ```
 
@@ -143,19 +153,19 @@ opam exec -- dune runtest
 
 Once the built with `dune`, you can invoke the executable directly:
 
-```sh
+```shell
 ./_build/default/bin/ddf.exe --help
 ```
 
 or with `dune`
 
-```sh
-opam exec -- dune exec/bin/ddf.exe -- --help
+```shell
+opam exec -- dune exec bin/ddf.exe -- --help
 ```
 
 If you are consuming the binary from the build artifacts, ensure you allow the `ddf.exe` to be executable:
 
-```sh
+```shell
 chmod +x ddf.exe
 ```
 
@@ -168,23 +178,23 @@ Install from release page for your environment. Be mindful of the platform archi
 > [!IMPORTANT]
 > If you have an M-series Mac, you must download the `*-macos-latest-arm64` build.
 
-On MacOS, extract the binary to a location you prefer, like `usr/bin`.
+On MacOS, extract the binary to a directory you prefer, like `~/bin`.
 
 Rename the file to drop the .exe
 
-```sh
+```shell
 mv ./ddf.exe ddf
 ```
 
 Allow the application to be executable
 
-```sh
+```shell
 chmod +x ddf
 ```
 
 Attempt to run the help page and acknowledge the OS prompt
 
-```sh
+```shell
 ./ddf --help
 ```
 
@@ -214,36 +224,21 @@ Return to see the output of the help page shown in your terminal.
 
 From now on you can invoke the binary without all the interruptions.
 
-Link `ddf` on your system $PATH.
+Add the directory that holds `ddf` to your `PATH`, for example in `.bashrc`:
 
-Note that this assumes you have the `ddf` binary in the `/usr/bin/` directory as such:
-
-```sh
- eza --tree /usr/bin/
-.
-├── ddf
+```shell
+export PATH="$HOME/bin:$PATH"
 ```
-
-You may choose a directory of your own choosing.
-
-Add the following to your `.bashrc` equivalent.
-
-```sh
-export DDF_HOME="/usr/bin/ddf"
-export PATH="$DDF_HOME:$PATH"
-```
-
-Reload or source and you should now be able to execute `ddf` anywhere in your shell.
 
 ## Questions and Answers
 
 ### Where is everything moved to?
 
-The tmp directory is defined via the [OCaml Filename module in the standard library](https://ocaml.org/manual/5.1/api/Filename.html#VALget_temp_dir_name):
+Into a store: a directory with a graveyard and an event log. `DDF_HOME` names the store when it is set. Otherwise it is `$XDG_DATA_HOME/ddf`, falling back to `~/Library/Application Support/ddf` on macOS and `~/.local/share/ddf` elsewhere.
 
-> The name of the temporary directory: Under Unix, the value of the `TMPDIR` environment variable, or "/tmp" if the variable is not set. Under Windows, the value of the `TEMP` environment variable, or "." if the variable is not set. ..
+The graveyard must be on the same volume as the files you discard, because a discard is one `rename`. Point `DDF_HOME` at a directory on that volume when it is not, or when a sandbox cannot write to your home directory.
 
-`ddf` creates a child directory (called "ddf") to use as the destination for all discarded items.
+Each item stays restorable for 3 days. After that, `ddf` deletes it in the background. See [docs/undo-stack.md](docs/undo-stack.md) for the full design.
 
 ## Prior art
 
