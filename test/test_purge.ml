@@ -101,7 +101,16 @@ let without_tty_and_without_yes_nothing_is_deleted () =
       check_exit "usage error" Usage code;
       Alcotest.check string_list "stdout" [] out;
       Alcotest.check string_list "message"
-        [ "ddf: purge needs -y when stdin is not a terminal" ]
+        [
+          "-- CONFIRMATION NEEDED";
+          "";
+          "A purge deletes items for good, so I ask first. I cannot ask here \
+           because stdin";
+          "is not a terminal.";
+          "";
+          "Hint: Pass -y to purge without asking.";
+          "";
+        ]
         err;
       List.iter (check_exists "kept" true) [ d1; d2; d3 ];
       Alcotest.check string_list "nothing logged" [] (purged_ids store))
@@ -343,10 +352,7 @@ let one_failing_item_is_reported_and_the_rest_are_purged () =
       Alcotest.(check bool) "summary" true (List.mem "purged 1 item" err);
       Alcotest.(check bool)
         "names the failing item" true
-        (List.exists
-           (fun l ->
-             String.starts_with ~prefix:"ddf: cannot purge 'crafted.txt': " l)
-           err);
+        (List.mem "-- CANNOT PURGE" err);
       check_exists "victim kept" true outside;
       check_exists "good item removed" false good.dir)
 
@@ -364,7 +370,11 @@ let quiet_hides_the_summary_but_not_failures () =
         run ~yes:true ~quiet:true ~env:(env_of store) ~cwd:dir []
       in
       check_exit "failed" Failed code;
-      Alcotest.(check int) "only the failure line" 1 (List.length err))
+      Alcotest.(check (list string))
+        "only the failure report" [ "-- CANNOT PURGE" ] (Ts.headers err);
+      Alcotest.(check bool)
+        "no summary" false
+        (List.exists (String.starts_with ~prefix:"purged") err))
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in

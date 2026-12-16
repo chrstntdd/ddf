@@ -94,9 +94,17 @@ let check_restorable ctx db (item : item) =
     (match Events.append db (expiry_event ctx item) with
     | Ok () -> ()
     | Error msg ->
-        ctx.err
-          (Printf.sprintf "ddf: cannot record expiry in %s: %s" item.store.root
-             msg));
+        Report.print ctx
+          (Report.make "LOG WRITE FAILED"
+             Report.
+               [
+                 Text
+                   (Printf.sprintf
+                      "I noticed an expired item but could not record it in \
+                       the event log at %s:"
+                      item.store.root);
+                 Indented [ msg ];
+               ]));
     { item with status = Expired })
   else item
 
@@ -107,8 +115,17 @@ let load_store (ctx : Ctx.t) (store : Store.t) =
       Events.all db |> project store |> List.map (check_restorable ctx db)
     in
     let note msg =
-      ctx.err
-        (Printf.sprintf "ddf: skipping unreadable store %s: %s" store.root msg);
+      Report.print ctx
+        (Report.make "UNREADABLE STORE"
+           Report.
+             [
+               Text
+                 (Printf.sprintf
+                    "I skipped the store at %s because I could not read its \
+                     event log:"
+                    store.root);
+               Indented [ msg ];
+             ]);
       []
     in
     match Events.with_db store.db read with

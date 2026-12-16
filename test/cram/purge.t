@@ -8,7 +8,13 @@ Purging an empty store succeeds and says so.
 Without -y and without a terminal on stdin, purge is a usage error.
 
   $ ddf purge < /dev/null 2>&1; echo $?
-  ddf: purge needs -y when stdin is not a terminal
+  -- CONFIRMATION NEEDED
+  
+  A purge deletes items for good, so I ask first. I cannot ask here because stdin
+  is not a terminal.
+  
+  Hint: Pass -y to purge without asking.
+  
   2
 
 The usage error holds for an empty store and for explicit targets.
@@ -35,11 +41,19 @@ The expired pass on a store with a graveyard reports its count.
 An unknown target fails without deleting anything.
 
   $ ddf purge -y ffffffff 2>&1; echo $?
-  ddf: no restorable item or operation matches 'ffffffff'
+  -- NOTHING MATCHES
+  
+  I cannot find a discarded item or operation that matches 'ffffffff'.
+  
+  Hint: `ddf list --anywhere` shows everything you can restore.
+  
   1
 
 Targets are refused together with --expired.
 
   $ ddf purge --expired ffffffff 2>&1; echo $?
-  ddf: --expired does not take targets
+  -- CONFLICTING OPTIONS
+  
+  --expired purges everything older than 3 days, so it does not take targets.
+  
   2

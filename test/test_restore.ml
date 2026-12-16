@@ -246,7 +246,17 @@ let test_ambiguous_prefix_lists_candidates_and_exits_1 () =
       let r = restore fx [ "7f3a" ] in
       check_code "exit" Failed r;
       Alcotest.check strings "candidates"
-        [ "ddf: '7f3a' is ambiguous:"; "  7f3a2  two.txt"; "  7f3a1  one.txt" ]
+        [
+          "-- AMBIGUOUS TARGET";
+          "";
+          "'7f3a' matches more than one thing:";
+          "";
+          "    7f3a2  two.txt";
+          "    7f3a1  one.txt";
+          "";
+          "Hint: Use a longer ID prefix to pick one.";
+          "";
+        ]
         r.err;
       Alcotest.(check bool)
         "nothing restored" false
@@ -260,14 +270,20 @@ let test_unknown_target_exits_1 () =
       two_ops fx;
       let r = restore fx [ "nope" ] in
       check_code "exit" Failed r;
-      Alcotest.check strings "message"
-        [ "ddf: nothing discarded matches 'nope'" ]
-        r.err;
+      let no_match =
+        [
+          "-- NOTHING MATCHES";
+          "";
+          "I cannot find a discarded item or operation that matches 'nope'.";
+          "";
+          "Hint: `ddf list --anywhere` shows everything you can restore.";
+          "";
+        ]
+      in
+      Alcotest.check strings "message" no_match r.err;
       let by_undo = undo ~target:"nope" fx in
       check_code "undo exit" Failed by_undo;
-      Alcotest.check strings "undo message"
-        [ "ddf: nothing discarded matches 'nope'" ]
-        by_undo.err)
+      Alcotest.check strings "undo message" no_match by_undo.err)
 
 let test_conflict_restores_to_a_sibling_and_logs_it () =
   with_fixture (fun fx ->
@@ -341,9 +357,7 @@ let test_failure_keeps_other_items_and_logs_restore_failed () =
         (List.mem "restored 1 item from op aaaa (ddf x, 1m ago)" r.err);
       Alcotest.(check bool)
         "failure line shown" true
-        (List.exists
-           (String.starts_with ~prefix:"ddf: cannot restore 'blocked.txt':")
-           r.err))
+        (List.exists (( = ) "-- CANNOT RESTORE") r.err))
 
 let test_missing_parents_are_created_and_reported () =
   with_fixture (fun fx ->
@@ -397,7 +411,13 @@ let test_vanished_item_reports_expired_and_logs_it () =
       let r = restore fx [ "0001" ] in
       check_code "exit" Failed r;
       Alcotest.check strings "output"
-        [ "ddf: cannot restore 'gone.txt': expired" ]
+        [
+          "-- CANNOT RESTORE";
+          "";
+          "'gone.txt' is no longer in the graveyard, so there is nothing to \
+           restore.";
+          "";
+        ]
         r.err;
       Alcotest.(check bool) "nothing created" false (T.exists src);
       Alcotest.(check int)
@@ -421,7 +441,7 @@ let test_already_restored_item_is_reported_and_not_logged_again () =
       let r = restore fx [ "0001" ] in
       check_code "exit" Failed r;
       Alcotest.check strings "output"
-        [ "ddf: cannot restore 'once.txt': already restored" ]
+        [ "-- CANNOT RESTORE"; ""; "'once.txt' was already restored."; "" ]
         r.err;
       Alcotest.(check bool) "log unchanged" true (before = kinds (store_of fx)))
 
@@ -435,7 +455,10 @@ let test_same_item_named_twice_restores_once_and_reports_the_race () =
       Alcotest.check strings "output"
         [
           "restored twice.txt";
-          "ddf: cannot restore 'twice.txt': already restored";
+          "-- CANNOT RESTORE";
+          "";
+          "'twice.txt' was already restored.";
+          "";
         ]
         r.err;
       Alcotest.(check string)
@@ -471,7 +494,12 @@ let test_purged_item_is_reported_as_purged () =
       let r = restore fx [ "0001" ] in
       check_code "exit" Failed r;
       Alcotest.check strings "output"
-        [ "ddf: cannot restore 'p.txt': purged" ]
+        [
+          "-- CANNOT RESTORE";
+          "";
+          "'p.txt' was purged, so there is nothing to restore.";
+          "";
+        ]
         r.err)
 
 let test_restoring_an_op_with_no_restorable_items_explains_each () =
@@ -483,7 +511,7 @@ let test_restoring_an_op_with_no_restorable_items_explains_each () =
       let r = restore fx [ "aaaa" ] in
       check_code "exit" Failed r;
       Alcotest.check strings "output"
-        [ "ddf: cannot restore 'p.txt': already restored" ]
+        [ "-- CANNOT RESTORE"; ""; "'p.txt' was already restored."; "" ]
         r.err)
 
 let test_restore_across_two_stores_logs_to_each_item_store () =

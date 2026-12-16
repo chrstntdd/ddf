@@ -108,10 +108,17 @@ let ensure store =
     Ok ()
   with Unix.Unix_error (err, _, _) ->
     Error
-      (Printf.sprintf
-         "ddf: cannot write graveyard at %s: %s\n\
-         \  set DDF_HOME to a writable dir on the same volume, e.g. \
-          DDF_HOME=$PWD/.ddf"
-         store.root (Unix.error_message err))
+      (Report.make "GRAVEYARD NOT WRITABLE"
+         Report.
+           [
+             Text
+               (Printf.sprintf "I cannot write to the graveyard at %s:"
+                  store.root);
+             Indented [ Unix.error_message err ];
+             Text
+               "Hint: Point DDF_HOME at a writable directory on the same \
+                volume as your files:";
+             Indented [ "export DDF_HOME=$PWD/.ddf" ];
+           ])
 
 let label store = match store.kind with Global -> None | _ -> Some store.root

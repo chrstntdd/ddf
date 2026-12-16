@@ -37,25 +37,93 @@ let record_failure s ~item_id ~src ~detail =
       ~detail:(Some detail)
   with
   | Ok () -> ()
-  | Error e -> s.ctx.err (Printf.sprintf "ddf: cannot write event log: %s" e)
+  | Error e ->
+      Report.print s.ctx
+        (Report.make "LOG WRITE FAILED"
+           Report.
+             [
+               Text
+                 (Printf.sprintf
+                    "I could not record this failure in the event log at %s:"
+                    s.store.root);
+               Indented [ e ];
+             ])
 
-let fail s ~item_id ~src ~detail printed =
-  s.ctx.err printed;
+let fail s ~item_id ~src ~detail report =
+  Report.print s.ctx report;
   record_failure s ~item_id ~src ~detail;
   Failed_with detail
 
-let cannot_discard arg message =
-  Printf.sprintf "ddf: cannot discard '%s': %s" arg message
+let not_found arg =
+  Report.make "PATH NOT FOUND"
+    Report.
+      [
+        Text (Printf.sprintf "I cannot find '%s'." arg);
+        Text
+          "Hint: Pass -y to skip missing paths. It also skips the safety \
+           checks.";
+      ]
+
+let cannot_discard arg detail =
+  Report.make "CANNOT DISCARD"
+    Report.
+      [
+        Text (Printf.sprintf "I could not discard '%s':" arg);
+        Indented [ detail ];
+      ]
 
 let cross_volume arg =
-  cannot_discard arg
-    "on a different volume than the graveyard; ddf only moves within a volume"
+  Report.make "DIFFERENT VOLUME"
+    Report.
+      [
+        Text
+          (Printf.sprintf
+             "'%s' is on a different volume than the graveyard. I only move \
+              files within one volume, which is what keeps a discard instant."
+             arg);
+        Text
+          "Hint: Point DDF_HOME at a directory on the same volume as the path.";
+      ]
+
+let unlogged ~arg ~src ~dest e =
+  Report.make "LOG WRITE FAILED"
+    Report.
+      [
+        Text
+          (Printf.sprintf
+             "I moved '%s' into the graveyard, but could not record it in the \
+              event log:"
+             arg);
+        Indented [ e ];
+        Text "Undo will not find it. To put it back yourself, run:";
+        Indented
+          [
+            Printf.sprintf "mv %s %s" (Report.shell_word dest)
+              (Report.shell_word src);
+          ];
+      ]
+
+let refusal arg reason =
+  let because =
+    Report.Text
+      (Printf.sprintf "I will not discard '%s' because %s." arg
+         (Guard.describe reason))
+  in
+  let hint : Report.block list =
+    match reason with
+    | Root | Home -> []
+    | Store_dir -> [ Text "To empty the graveyard, use `ddf purge`." ]
+    | Cwd_or_ancestor | Home_toplevel | Git_root | Contains_store ->
+        [
+          Text "If you are sure, run:";
+          Indented [ "ddf -y " ^ Report.shell_word arg ];
+        ]
+  in
+  Report.make "PROTECTED PATH" (because :: hint)
 
 let refuse s ~item_id ~arg ~src reason =
-  let description = Guard.describe reason in
-  s.ctx.err (Printf.sprintf "ddf: refusing to discard '%s': %s" arg description);
-  s.ctx.err (Printf.sprintf "  ddf -y %s   # discard anyway" arg);
-  record_failure s ~item_id ~src:(Some src) ~detail:description;
+  Report.print s.ctx (refusal arg reason);
+  record_failure s ~item_id ~src:(Some src) ~detail:(Guard.describe reason);
   Refused_by reason
 
 let move s ~item_id ~arg src =
@@ -80,14 +148,14 @@ let move s ~item_id ~arg src =
             Printf.sprintf "moved to %s but the event log write failed: %s" dest
               e
           in
-          fail s ~item_id ~src:(Some src) ~detail (cannot_discard arg detail))
+          fail s ~item_id ~src:(Some src) ~detail (unlogged ~arg ~src ~dest e))
   | Error e ->
       (try Unix.rmdir dir with Unix.Unix_error _ -> ());
       let detail = Unix.error_message e in
-      let printed =
+      let report =
         if e = Unix.EXDEV then cross_volume arg else cannot_discard arg detail
       in
-      fail s ~item_id ~src:(Some src) ~detail printed
+      fail s ~item_id ~src:(Some src) ~detail report
 
 let exists_at path =
   match Unix.lstat path with _ -> true | exception Unix.Unix_error _ -> false
@@ -99,9 +167,7 @@ let wants_discard s arg =
 let discard_resolved s ~item_id ~arg src =
   if not (exists_at src) then
     if s.yolo then Skipped
-    else
-      fail s ~item_id ~src:(Some src) ~detail:missing_message
-        (cannot_discard arg missing_message)
+    else fail s ~item_id ~src:(Some src) ~detail:missing_message (not_found arg)
   else
     let reason =
       if s.yolo then None
@@ -116,6 +182,8 @@ let discard_one s arg =
   match Paths.resolve_src ~cwd:s.ctx.cwd arg with
   | Ok src -> discard_resolved s ~item_id ~arg src
   | Error message when s.yolo && message = missing_message -> Skipped
+  | Error message when message = missing_message ->
+      fail s ~item_id ~src:None ~detail:message (not_found arg)
   | Error message ->
       fail s ~item_id ~src:None ~detail:message (cannot_discard arg message)
 
@@ -171,8 +239,8 @@ let run_in_store (ctx : Ctx.t) store ~interactive ~yolo args db =
 let run (ctx : Ctx.t) ~interactive ~yolo args : Ctx.Exit_code.t =
   let store = Store.resolve ctx in
   match Store.ensure store with
-  | Error message ->
-      ctx.err message;
+  | Error report ->
+      Report.print ctx report;
       Failed
   | Ok () -> (
       match
@@ -180,7 +248,17 @@ let run (ctx : Ctx.t) ~interactive ~yolo args : Ctx.Exit_code.t =
             run_in_store ctx store ~interactive ~yolo args db)
       with
       | Error message ->
-          ctx.err (Printf.sprintf "ddf: cannot open event log: %s" message);
+          Report.print ctx
+            (Report.make "CANNOT OPEN LOG"
+               Report.
+                 [
+                   Text
+                     (Printf.sprintf
+                        "I could not open the event log at %s, so I left \
+                         everything in place:"
+                        store.db);
+                   Indented [ message ];
+                 ]);
           Failed
       | Ok (outcomes, moved) ->
           if moved > 0 then Gc.maybe_spawn ctx store;

@@ -63,14 +63,7 @@ let graveyard_dest w (e : Events.draft) =
   // Filename.basename (Option.get e.src)
 
 let graveyard_entries w = Array.to_list (Sys.readdir (w.root // "graveyard"))
-
-let contains text sub =
-  let n = String.length sub in
-  let rec at i =
-    i + n <= String.length text && (String.sub text i n = sub || at (i + 1))
-  in
-  at 0
-
+let contains text sub = T.contains ~sub text
 let check_int = Alcotest.(check int)
 let check_bool = Alcotest.(check bool)
 let check_string = Alcotest.(check string)
@@ -222,14 +215,21 @@ let test_summary_names_a_local_store_relative_to_cwd () =
       check_string "gitignore" "*\n"
         (T.read_file (w.cwd // ".ddf" // ".gitignore")))
 
-let missing_line arg =
-  Printf.sprintf "ddf: cannot discard '%s': No such file or directory" arg
+let missing_report arg =
+  [
+    "-- PATH NOT FOUND";
+    "";
+    Printf.sprintf "I cannot find '%s'." arg;
+    "";
+    "Hint: Pass -y to skip missing paths. It also skips the safety checks.";
+    "";
+  ]
 
 let test_missing_path_exits_1_and_logs_a_failure () =
   with_world (fun w ->
       let r = run w [ "nope" ] in
       check_int "exit code" 1 r.code;
-      check_strings "stderr" [ missing_line "nope" ] r.err;
+      check_strings "stderr" (missing_report "nope") r.err;
       match events w with
       | [ e ] ->
           check_string "kind" "discard_failed" (Events.kind_to_string e.kind);
@@ -242,7 +242,7 @@ let test_missing_parent_exits_1_and_logs_a_failure_without_src () =
   with_world (fun w ->
       let r = run w [ "no/such/file" ] in
       check_int "exit code" 1 r.code;
-      check_strings "stderr" [ missing_line "no/such/file" ] r.err;
+      check_strings "stderr" (missing_report "no/such/file") r.err;
       match events w with
       | [ e ] ->
           check_opt "src" None e.src;
@@ -268,11 +268,11 @@ let test_partial_failure_keeps_moved_items_and_exits_1 () =
         [ "discarded"; "discard_failed"; "discarded" ]
         (kinds (events w));
       check_strings "stderr"
-        [
-          missing_line "nope";
-          summary_line ~target:(" → " ^ w.root) ~count:2
-            ~short:(short_op w.root);
-        ]
+        (missing_report "nope"
+        @ [
+            summary_line ~target:(" → " ^ w.root) ~count:2
+              ~short:(short_op w.root);
+          ])
         r.err)
 
 let test_a_failed_item_never_becomes_restorable () =
@@ -359,13 +359,18 @@ let guard_refuses c () =
       let r = run w [ c.arg ] in
       check_int "exit code" 2 r.code;
       check_bool "path untouched" true (T.exists path);
-      check_strings "stderr"
-        [
-          Printf.sprintf "ddf: refusing to discard '%s': %s" c.arg
-            (Guard.describe c.reason);
-          Printf.sprintf "  ddf -y %s   # discard anyway" c.arg;
-        ]
-        r.err;
+      check_strings "one report" [ "-- PROTECTED PATH" ] (T.headers r.err);
+      check_bool "names the reason" true
+        (contains (T.prose r.err)
+           (Printf.sprintf "I will not discard '%s' because %s." c.arg
+              (Guard.describe c.reason)));
+      let suggested = List.mem ("    ddf -y " ^ c.arg) r.err in
+      (match c.reason with
+      | Root | Home | Store_dir ->
+          check_bool "does not suggest -y" false suggested
+      | _ -> check_bool "suggests -y" true suggested);
+      if c.reason = Store_dir then
+        check_bool "points at purge" true (contains (T.prose r.err) "ddf purge");
       check_strings "events" [ "discard_failed" ] (kinds (events w));
       let e = List.hd (events w) in
       check_opt "detail" (Some (Guard.describe c.reason)) e.detail;
@@ -460,7 +465,7 @@ let test_unusable_store_exits_1_with_the_ddf_home_hint () =
       check_int "exit code" 1 r.code;
       check_bool "file untouched" true (T.exists (w.cwd // "a"));
       check_bool "names the DDF_HOME fix" true
-        (contains (String.concat "\n" r.err) "set DDF_HOME to a writable dir"))
+        (List.mem "    export DDF_HOME=$PWD/.ddf" r.err))
 
 let test_rename_failure_reports_the_error_and_removes_the_item_dir () =
   if Unix.getuid () = 0 then Alcotest.skip ()
@@ -475,7 +480,14 @@ let test_rename_failure_reports_the_error_and_removes_the_item_dir () =
             let r = run w [ "locked/f" ] in
             check_int "exit code" 1 r.code;
             check_strings "stderr"
-              [ "ddf: cannot discard 'locked/f': Permission denied" ]
+              [
+                "-- CANNOT DISCARD";
+                "";
+                "I could not discard 'locked/f':";
+                "";
+                "    Permission denied";
+                "";
+              ]
               r.err;
             check_bool "file kept" true (T.exists (locked // "f"));
             check_strings "graveyard empty" [] (graveyard_entries w);
@@ -509,14 +521,10 @@ let test_cross_volume_source_fails_with_the_volume_message () =
               T.write_file file "x";
               let r = run w [ file ] in
               check_int "exit code" 1 r.code;
-              check_strings "stderr"
-                [
-                  Printf.sprintf
-                    "ddf: cannot discard '%s': on a different volume than the \
-                     graveyard; ddf only moves within a volume"
-                    file;
-                ]
-                r.err;
+              check_bool "names the volume problem" true
+                (contains (T.prose r.err)
+                   (Printf.sprintf
+                      "'%s' is on a different volume than the graveyard." file));
               check_bool "file kept" true (T.exists file);
               check_strings "graveyard empty" [] (graveyard_entries w);
               check_strings "events" [ "discard_failed" ] (kinds (events w))))

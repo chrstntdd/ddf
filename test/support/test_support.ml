@@ -37,6 +37,16 @@ let lines buf =
   | [] -> []
   | ls -> ( match List.rev ls with "" :: rest -> List.rev rest | _ -> ls)
 
+let contains ~sub s =
+  let n = String.length sub in
+  let rec at i =
+    i + n <= String.length s && (String.sub s i n = sub || at (i + 1))
+  in
+  at 0
+
+let prose lines = String.concat " " (List.filter (( <> ) "") lines)
+let headers lines = List.filter (String.starts_with ~prefix:"-- ") lines
+
 let ctx ?(env = []) ?(now = 1_700_000_000.) ?(stdin_tty = false)
     ?(stdout_tty = false) ?(input = []) ?(argv = [ "ddf" ])
     ?(self_exe = "/nonexistent/ddf") ~cwd ~home () =

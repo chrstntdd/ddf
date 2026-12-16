@@ -19,6 +19,14 @@ val exists : string -> bool
 
 type io = { out : Buffer.t; err : Buffer.t }
 
+val contains : sub:string -> string -> bool
+
+val prose : string list -> string
+(** The non-empty lines joined by spaces, which undoes report wrapping. *)
+
+val headers : string list -> string list
+(** The title line of each report in [lines]. *)
+
 val lines : Buffer.t -> string list
 (** The buffer split into lines, without the trailing empty line. *)
 

@@ -10,13 +10,16 @@ let run_expired (ctx : Ctx.t) ~quiet : Ctx.Exit_code.t =
       if not quiet then ctx.err ("purged " ^ plural n "item");
       Ok
   | Error msg ->
-      ctx.err ("ddf: " ^ msg);
+      Report.print ctx
+        (Report.make "PURGE INCOMPLETE"
+           Report.
+             [ Text "I could not purge every expired item:"; Indented [ msg ] ]);
       Failed
 
 let describe_candidate ~cwd : Ledger.target -> string = function
-  | Op op -> Printf.sprintf "  op %s" (Ids.to_string op.op_id)
+  | Op op -> Printf.sprintf "op %s" (Ids.to_string op.op_id)
   | Item item ->
-      Printf.sprintf "  item %s  %s"
+      Printf.sprintf "item %s  %s"
         (Ids.to_string item.item_id)
         (Paths.display ~cwd item.src)
 
@@ -41,18 +44,14 @@ let select (ctx : Ctx.t) items targets =
       let resolve (picked, errors) arg =
         match Ledger.resolve_target ~cwd:ctx.cwd items arg with
         | Unique target -> (picked @ items_of_target target, errors)
-        | Missing ->
-            ( picked,
-              errors
-              @ [
-                  Printf.sprintf
-                    "ddf: no restorable item or operation matches '%s'" arg;
-                ] )
+        | Missing -> (picked, errors @ [ Report.no_match arg ])
         | Ambiguous candidates ->
             ( picked,
               errors
-              @ Printf.sprintf "ddf: '%s' matches more than one target:" arg
-                :: List.map (describe_candidate ~cwd:ctx.cwd) candidates )
+              @ [
+                  Report.ambiguous arg
+                    (List.map (describe_candidate ~cwd:ctx.cwd) candidates);
+                ] )
       in
       let picked, errors = List.fold_left resolve ([], []) targets in
       if errors = [] then Ok (dedupe picked) else Error errors
@@ -68,7 +67,7 @@ let confirmed (ctx : Ctx.t) ~yes items =
 
 let purge (ctx : Ctx.t) ~yes ~quiet items : Ctx.Exit_code.t =
   if not (confirmed ctx ~yes items) then (
-    ctx.err "ddf: purge cancelled";
+    ctx.err "cancelled, nothing purged";
     Failed)
   else
     let results = Gc.purge_items ctx items in
@@ -83,10 +82,16 @@ let purge (ctx : Ctx.t) ~yes ~quiet items : Ctx.Exit_code.t =
         ("purged " ^ plural (List.length results - List.length failures) "item");
     List.iter
       (fun ((item : Ledger.item), msg) ->
-        ctx.err
-          (Printf.sprintf "ddf: cannot purge '%s': %s"
-             (Paths.display ~cwd:ctx.cwd item.src)
-             msg))
+        let path = Paths.display ~cwd:ctx.cwd item.src in
+        Report.print ctx
+          (Report.make "CANNOT PURGE"
+             Report.
+               [
+                 Text
+                   (Printf.sprintf "I could not delete '%s' from the graveyard:"
+                      path);
+                 Indented [ msg ];
+               ]))
       failures;
     if failures = [] then Ok else Failed
 
@@ -95,8 +100,8 @@ let run_selected (ctx : Ctx.t) ~yes ~quiet targets : Ctx.Exit_code.t =
     Ledger.load ctx (Store.readable ctx) |> List.filter is_restorable
   in
   match select ctx items targets with
-  | Error lines ->
-      List.iter ctx.err lines;
+  | Error reports ->
+      List.iter (Report.print ctx) reports;
       Failed
   | Ok [] ->
       ctx.err "nothing to purge";
@@ -106,10 +111,24 @@ let run_selected (ctx : Ctx.t) ~yes ~quiet targets : Ctx.Exit_code.t =
 let run (ctx : Ctx.t) ~yes ~expired_only ~quiet targets : Ctx.Exit_code.t =
   match (expired_only, targets) with
   | true, _ :: _ ->
-      ctx.err "ddf: --expired does not take targets";
+      Report.print ctx
+        (Report.make "CONFLICTING OPTIONS"
+           [
+             Text
+               "--expired purges everything older than 3 days, so it does not \
+                take targets.";
+           ]);
       Usage
   | true, [] -> run_expired ctx ~quiet
   | false, _ when (not yes) && not ctx.stdin_tty ->
-      ctx.err "ddf: purge needs -y when stdin is not a terminal";
+      Report.print ctx
+        (Report.make "CONFIRMATION NEEDED"
+           Report.
+             [
+               Text
+                 "A purge deletes items for good, so I ask first. I cannot ask \
+                  here because stdin is not a terminal.";
+               Text "Hint: Pass -y to purge without asking.";
+             ]);
       Usage
   | false, _ -> run_selected ctx ~yes ~quiet targets

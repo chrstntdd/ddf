@@ -1,10 +1,11 @@
 type unavailable = Was_restored | Was_expired | Was_purged
 type placement = In_place of { created : string list } | Beside of string
+type failure = Both_taken of string | System of string
 
 type outcome =
   | Restored of placement
   | Unavailable of unavailable
-  | Failed of string
+  | Failed of failure
 
 type batch = {
   op_id : Ids.t;
@@ -47,17 +48,21 @@ let move (item : Ledger.item) =
     match place item with
     | `In_place -> Restored (In_place { created })
     | `Beside sibling -> Restored (Beside sibling)
-    | `Both_taken sibling ->
-        Failed (Printf.sprintf "%s exists and so does %s" item.src sibling)
+    | `Both_taken sibling -> Failed (Both_taken sibling)
     | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
         (* a concurrent restore moved the item first *)
         Unavailable Was_restored
-  with Unix.Unix_error (err, _, _) -> Failed (Unix.error_message err)
+  with Unix.Unix_error (err, _, _) -> Failed (System (Unix.error_message err))
 
 let detail_of = function
   | In_place { created = [] } -> None
   | In_place { created } -> Some ("created " ^ String.concat ", " created)
   | Beside sibling -> Some ("original path exists, restored as " ^ sibling)
+
+let failure_detail (item : Ledger.item) = function
+  | Both_taken sibling ->
+      Printf.sprintf "%s exists and so does %s" item.src sibling
+  | System msg -> msg
 
 let log (ctx : Ctx.t) ~op_id (item : Ledger.item) kind detail =
   let draft : Events.draft =
@@ -80,10 +85,19 @@ let log (ctx : Ctx.t) ~op_id (item : Ledger.item) kind detail =
   with
   | Ok () -> ()
   | Error msg ->
-      ctx.err
-        (Printf.sprintf "ddf: cannot record %s in %s: %s"
-           (Events.kind_to_string kind)
-           item.store.root msg)
+      Report.print ctx
+        (Report.make "LOG WRITE FAILED"
+           Report.
+             [
+               Text
+                 (Printf.sprintf
+                    "I could not record a `%s` event for '%s' in the event log \
+                     at %s:"
+                    (Events.kind_to_string kind)
+                    (Paths.display ~cwd:ctx.cwd item.src)
+                    item.store.root);
+               Indented [ msg ];
+             ])
 
 let remove_item_dir (item : Ledger.item) =
   try Unix.rmdir (Filename.dirname item.dest) with Unix.Unix_error _ -> ()
@@ -99,37 +113,66 @@ let restore_item ctx ~op_id (item : Ledger.item) =
       | Restored placement ->
           log ctx ~op_id item Events.Restored (detail_of placement);
           remove_item_dir item
-      | Failed msg -> log ctx ~op_id item Events.Restore_failed (Some msg)
+      | Failed failure ->
+          log ctx ~op_id item Events.Restore_failed
+            (Some (failure_detail item failure))
       | Unavailable _ -> ());
       outcome
 
-let reason = function
-  | Was_restored -> "already restored"
-  | Was_expired -> "expired"
-  | Was_purged -> "purged"
-
 let show (ctx : Ctx.t) path = Paths.display ~cwd:ctx.cwd path
 
-let line ctx (item : Ledger.item) = function
+let unavailable_text path = function
+  | Was_restored -> Printf.sprintf "'%s' was already restored." path
+  | Was_expired ->
+      Printf.sprintf
+        "'%s' is no longer in the graveyard, so there is nothing to restore."
+        path
+  | Was_purged ->
+      Printf.sprintf "'%s' was purged, so there is nothing to restore." path
+
+let failure_report ctx (item : Ledger.item) failure =
+  let path = show ctx item.src in
+  let body : Report.block list =
+    match failure with
+    | Both_taken sibling ->
+        [
+          Text
+            (Printf.sprintf
+               "'%s' and '%s' both exist, so I have nowhere to put it back."
+               path (show ctx sibling));
+          Text "Hint: Move one of them aside and run the command again.";
+        ]
+    | System msg ->
+        [
+          Text
+            (Printf.sprintf "I could not move '%s' out of the graveyard:" path);
+          Indented [ msg ];
+        ]
+  in
+  Report.make "CANNOT RESTORE" body
+
+let report_outcome (ctx : Ctx.t) (item : Ledger.item) = function
   | Restored (In_place { created = [] }) ->
-      Printf.sprintf "restored %s" (show ctx item.src)
+      ctx.err (Printf.sprintf "restored %s" (show ctx item.src))
   | Restored (In_place { created }) ->
-      Printf.sprintf "restored %s (created %s)" (show ctx item.src)
-        (String.concat ", " (List.map (show ctx) created))
+      ctx.err
+        (Printf.sprintf "restored %s (created %s)" (show ctx item.src)
+           (String.concat ", " (List.map (show ctx) created)))
   | Restored (Beside sibling) ->
-      Printf.sprintf "restored %s → %s (original path exists)"
-        (show ctx item.src) (show ctx sibling)
+      ctx.err
+        (Printf.sprintf "restored %s → %s (original path exists)"
+           (show ctx item.src) (show ctx sibling))
   | Unavailable why ->
-      Printf.sprintf "ddf: cannot restore '%s': %s" (show ctx item.src)
-        (reason why)
-  | Failed msg ->
-      Printf.sprintf "ddf: cannot restore '%s': %s" (show ctx item.src) msg
+      let path = show ctx item.src in
+      Report.print ctx
+        (Report.make "CANNOT RESTORE" [ Text (unavailable_text path why) ])
+  | Failed failure -> Report.print ctx (failure_report ctx item failure)
 
 let restore_batch (ctx : Ctx.t) ~op_id batch =
   List.fold_left
     (fun tally item ->
       let outcome = restore_item ctx ~op_id item in
-      ctx.err (line ctx item outcome);
+      report_outcome ctx item outcome;
       match outcome with
       | Restored _ -> { tally with restored = tally.restored + 1 }
       | Unavailable _ | Failed _ -> { tally with failed = true })
@@ -166,20 +209,21 @@ let shorten items =
   fun id -> Ids.short ~all id
 
 let describe_candidate ctx short : Ledger.target -> string = function
-  | Op op -> Printf.sprintf "  %s  op (%s)" (short op.op_id) op.argv
+  | Op op -> Printf.sprintf "%s  op (%s)" (short op.op_id) op.argv
   | Item item ->
-      Printf.sprintf "  %s  %s" (short item.item_id) (show ctx item.src)
+      Printf.sprintf "%s  %s" (short item.item_id) (show ctx item.src)
 
 let resolve (ctx : Ctx.t) items arg =
   match Ledger.resolve_target ~cwd:ctx.cwd items arg with
   | Ids.Unique target -> Some (batch_of_target target)
   | Ids.Ambiguous candidates ->
       let short = shorten items in
-      ctx.err (Printf.sprintf "ddf: '%s' is ambiguous:" arg);
-      List.iter (fun c -> ctx.err (describe_candidate ctx short c)) candidates;
+      Report.print ctx
+        (Report.ambiguous arg
+           (List.map (describe_candidate ctx short) candidates));
       None
   | Ids.Missing ->
-      ctx.err (Printf.sprintf "ddf: nothing discarded matches '%s'" arg);
+      Report.print ctx (Report.no_match arg);
       None
 
 let exit_of failed : Ctx.Exit_code.t = if failed then Failed else Ok

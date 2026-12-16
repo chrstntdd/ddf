@@ -255,7 +255,7 @@ let test_describe_returns_the_spec_text () =
   check Cwd_or_ancestor "it contains the current directory";
   check Home_toplevel "it is a top-level home directory";
   check Git_root "it is a git repository root";
-  check Store_dir "it is a ddf store; use `ddf purge`";
+  check Store_dir "it is inside a ddf store";
   check Contains_store "it contains a ddf store"
 
 let () =

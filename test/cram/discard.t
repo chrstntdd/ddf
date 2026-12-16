@@ -31,7 +31,12 @@ A file named like a subcommand is discarded, not run as one.
 A missing path exits 1.
 
   $ ddf nope
-  ddf: cannot discard 'nope': No such file or directory
+  -- PATH NOT FOUND
+  
+  I cannot find 'nope'.
+  
+  Hint: Pass -y to skip missing paths. It also skips the safety checks.
+  
   [1]
 
 With -y a missing path is ignored.
@@ -42,8 +47,14 @@ With -y a missing path is ignored.
 The guard refuses the current directory with exit 2 and leaves it alone.
 
   $ ddf .
-  ddf: refusing to discard '.': it contains the current directory
-    ddf -y .   # discard anyway
+  -- PROTECTED PATH
+  
+  I will not discard '.' because it contains the current directory.
+  
+  If you are sure, run:
+  
+      ddf -y .
+  
   [2]
   $ test -d . && echo still here
   still here

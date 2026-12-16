@@ -17,5 +17,10 @@ With --anywhere the message drops the directory.
 Restoring a target that matches nothing exits 1.
 
   $ ddf restore nope
-  ddf: nothing discarded matches 'nope'
+  -- NOTHING MATCHES
+  
+  I cannot find a discarded item or operation that matches 'nope'.
+  
+  Hint: `ddf list --anywhere` shows everything you can restore.
+  
   [1]

@@ -71,5 +71,5 @@ let describe = function
   | Cwd_or_ancestor -> "it contains the current directory"
   | Home_toplevel -> "it is a top-level home directory"
   | Git_root -> "it is a git repository root"
-  | Store_dir -> "it is a ddf store; use `ddf purge`"
+  | Store_dir -> "it is inside a ddf store"
   | Contains_store -> "it contains a ddf store"

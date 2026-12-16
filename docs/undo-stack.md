@@ -39,8 +39,15 @@ When ddf creates a local store, it writes `.gitignore` with the content `*`, so 
 If the store is not writable, ddf fails and prints a hint. It never falls back to another location:
 
 ```
-ddf: cannot write graveyard at ~/.local/share/ddf: Operation not permitted
-  set DDF_HOME to a writable dir on the same volume, e.g. DDF_HOME=$PWD/.ddf
+-- GRAVEYARD NOT WRITABLE
+
+I cannot write to the graveyard at ~/.local/share/ddf:
+
+    Operation not permitted
+
+Hint: Point DDF_HOME at a writable directory on the same volume as your files:
+
+    export DDF_HOME=$PWD/.ddf
 ```
 
 ### Resolution for reads
@@ -124,8 +131,7 @@ Discards each path.
 - On success, prints one summary line to stderr:
   `discarded 2 items (op 7f3a) · undo: ddf undo 7f3a`
 - When the store is not the global store, the line names it: `discarded 2 items → .ddf (op 7f3a) · …`
-- A source on a different filesystem from the store fails with this message, and the event is logged as `discard_failed`:
-  `ddf: cannot discard '/Volumes/ext/build': on a different volume than the graveyard; ddf only moves within a volume`
+- A source on a different filesystem from the store fails with a `DIFFERENT VOLUME` report that suggests `DDF_HOME`, and the event is logged as `discard_failed`.
 - When one item fails, ddf keeps the items that moved, logs the failure, and exits 1.
 - After a discard, ddf may start the background GC (see GC).
 
@@ -140,13 +146,20 @@ Without `-y`, ddf refuses these targets. ddf checks the resolved path:
 | the current directory or one of its ancestors | it contains the current directory |
 | `~/Desktop`, `~/Documents`, `~/Downloads`, `~/Library`, `~/Movies`, `~/Music`, `~/Pictures`, `~/Public`, `~/Applications`, `~/.ssh`, `~/.config`, `~/.local` | it is a top-level home directory |
 | a directory that contains `.git` | it is a git repository root |
-| a store root, or anything inside one | it is a ddf store; use `ddf purge` |
+| a store root, or anything inside one | it is inside a ddf store |
 | a directory that contains a `.ddf/` store | it contains a ddf store |
 
 ```
-ddf: refusing to discard 'old-clone/': it is a git repository root
-  ddf -y old-clone/   # discard anyway
+-- PROTECTED PATH
+
+I will not discard 'old-clone/' because it is a git repository root.
+
+If you are sure, run:
+
+    ddf -y old-clone/
 ```
+
+The report suggests `ddf -y` for every reason except the filesystem root and the home directory. For a store it points at `ddf purge` instead.
 
 ### `ddf undo [--anywhere] [<target>]`
 
@@ -195,6 +208,20 @@ Deletes items from the graveyard for good.
 - It deletes item by item from the log, never the whole graveyard at once. Each path must be inside the graveyard root, and symlinks are never followed.
 - `--expired` purges only items older than the retention, with no prompt. The background GC runs this mode.
 
+### Error reports
+
+Errors and warnings go to stderr as reports in the style of the Elm compiler. A report opens with a `-- TITLE` line that names the kind of problem. Short paragraphs follow, wrapped at 80 columns, in the first person. The first one names the path or target, so the title line stays short. Commands to run and errors from the OS or SQLite sit 4 spaces in. A blank line ends each report, so several in one run stay apart. Success lines and notes such as `nothing to restore` stay single lines.
+
+```
+-- PATH NOT FOUND
+
+I cannot find 'nope'.
+
+Hint: Pass -y to skip missing paths. It also skips the safety checks.
+```
+
+`Report` renders every report. Usage errors from argument parsing keep cmdliner's own format.
+
 ### Exit codes
 
 | Code | Meaning |
@@ -228,6 +255,7 @@ The interfaces in `lib/*.mli` are fixed before any parallel work starts. Each mo
 | `Ids` | ID generation, short prefixes, prefix lookup | scaffold |
 | `Paths` | trailing slashes, `realpath(parent)/basename`, scope, display | scaffold |
 | `Prompt` | y/N confirmation | scaffold |
+| `Report` | error reports on stderr | scaffold |
 | `Events` | SQLite schema and append-only log | lane A |
 | `Ledger` | item status projection, merged reads, target resolution, undo selection | lane A |
 | `Store` | store resolution, discovery, creation | lane B |

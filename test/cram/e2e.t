@@ -2,7 +2,7 @@ Every command against the real binary, in the order a person or an agent uses th
 
   $ export HOME=$PWD/home XDG_DATA_HOME=$PWD/xdg
   $ unset DDF_HOME DDF_ACTOR
-  $ mask() { sed -E -e "s|$PWD|PWD|g" -e 's/[0-9a-f]{4,16}/ID/g' -e 's/expires in [0-9dhm< ]+/expires in T/'; }
+  $ mask() { sed -E -e "s|$PWD|PWD|g" -e 's/expires in [0-9dhm< ]+/expires in T/' | perl -pe 's/\b[0-9a-f]{4,16}\b/ID/g'; }
   $ run() { "$@" > "$HOME/.out" 2>&1; code=$?; mask < "$HOME/.out"; return $code; }
   $ mkdir -p home work/dist/js work/build && cd work
   $ echo app > dist/js/app.js
@@ -61,11 +61,22 @@ Subcommand names match exactly, so a prefix is a path.
 The guard and missing paths.
 
   $ run ddf .
-  ddf: refusing to discard '.': it contains the current directory
-    ddf -y .   # discard anyway
+  -- PROTECTED PATH
+  
+  I will not discard '.' because it contains the current directory.
+  
+  If you are sure, run:
+  
+      ddf -y .
+  
   [2]
   $ run ddf nope
-  ddf: cannot discard 'nope': No such file or directory
+  -- PATH NOT FOUND
+  
+  I cannot find 'nope'.
+  
+  Hint: Pass -y to skip missing paths. It also skips the safety checks.
+  
   [1]
   $ ddf -y nope
 
@@ -85,7 +96,13 @@ A .ddf directory makes a local store. Reads from inside it merge the local and g
 Purge needs -y without a terminal, then deletes for good.
 
   $ run ddf purge < /dev/null
-  ddf: purge needs -y when stdin is not a terminal
+  -- CONFIRMATION NEEDED
+  
+  A purge deletes items for good, so I ask first. I cannot ask here because stdin
+  is not a terminal.
+  
+  Hint: Pass -y to purge without asking.
+  
   [2]
   $ run ddf purge -y
   purged 2 items

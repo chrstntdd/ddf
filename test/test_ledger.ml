@@ -378,19 +378,12 @@ let test_load_notes_an_unreadable_store_once_and_loads_the_rest () =
         "good store still loads"
         [ id 1 ]
         (item_ids items);
-      match Test_support.lines io.err with
-      | [ note ] ->
-          Alcotest.(check bool)
-            ("note names the store: " ^ note)
-            true
-            (let re = broken.root in
-             let n = String.length re in
-             let rec at i =
-               i + n <= String.length note
-               && (String.sub note i n = re || at (i + 1))
-             in
-             at 0)
-      | notes -> Alcotest.failf "expected one note, got %d" (List.length notes))
+      let err = Test_support.lines io.err in
+      Alcotest.(check (list string))
+        "one report" [ "-- UNREADABLE STORE" ] (Test_support.headers err);
+      Alcotest.(check bool)
+        "names the store" true
+        (Test_support.contains ~sub:broken.root (Test_support.prose err)))
 
 let test_load_notes_a_corrupt_db_once_and_leaves_it_untouched () =
   with_stores [ "corrupt" ] (fun dir stores ->
@@ -399,8 +392,8 @@ let test_load_notes_a_corrupt_db_once_and_leaves_it_untouched () =
       let ctx, io = make_ctx ~now:5000. dir in
       Alcotest.(check int) "items" 0 (List.length (Ledger.load ctx stores));
       Alcotest.(check int)
-        "one note" 1
-        (List.length (Test_support.lines io.err));
+        "one report" 1
+        (List.length Test_support.(headers (lines io.err)));
       Alcotest.(check string)
         "file untouched" "not a database\n"
         (Test_support.read_file store.db))

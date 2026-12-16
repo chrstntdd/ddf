@@ -9,6 +9,7 @@
   test_store
   test_guard
   test_render
+  test_report
   test_cli
   test_discard
   test_restore

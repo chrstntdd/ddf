@@ -75,7 +75,7 @@ let check_dest (item : Ledger.item) =
   then Ok ()
   else
     Error
-      (Printf.sprintf "refusing to delete %s: not inside the graveyard at %s"
+      (Printf.sprintf "%s is outside the graveyard at %s, so I left it alone"
          item.dest graveyard)
 
 let purged_event (ctx : Ctx.t) ~op_id ~item_id ~src ~dest ~detail : Events.draft
@@ -98,7 +98,7 @@ let purge_claimed ctx db store ~op_id ~item_id ~src ~dest ~detail =
   match append db (purged_event ctx ~op_id ~item_id ~src ~dest ~detail) with
   | Error msg ->
       (try Unix.rename into from with Unix.Unix_error _ -> ());
-      Error ("cannot record purge: " ^ msg)
+      Error ("could not record the purge: " ^ msg)
   | Ok () -> attempt (fun () -> remove_tree into)
 
 let purge_in ctx db ~op_id (item : Ledger.item) =
@@ -218,13 +218,13 @@ let gc_pass ctx (store : Store.t) db =
          record (Ids.to_string id) (purge_orphan ctx db store ~op_id id));
   (match append db (gc_ran_event ctx ~op_id) with
   | Ok () -> ()
-  | Error msg -> failures := ("cannot record gc_ran: " ^ msg) :: !failures);
+  | Error msg ->
+      failures := ("could not record the gc run: " ^ msg) :: !failures);
   match List.rev !failures with
   | [] -> Ok !purged
   | failed ->
       Error
-        (Printf.sprintf "purged %d, but %d failed: %s" !purged
-           (List.length failed)
+        (Printf.sprintf "purged %d, %d failed: %s" !purged (List.length failed)
            (String.concat "; " failed))
 
 let with_gc_lock (store : Store.t) f =

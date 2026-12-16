@@ -32,11 +32,11 @@ val readable : Ctx.t -> t list
     otherwise the local store (when one exists) followed by the global store. No
     duplicates. *)
 
-val ensure : t -> (unit, string) result
+val ensure : t -> (unit, Report.t) result
 (** Creates [root] and [graveyard] when missing. For a [Local] store, also
     writes [root/.gitignore] containing ["*\n"] when it is missing. Checks that
-    [graveyard] is writable. The [Error] message is the full user-facing text
-    from the spec, including the [DDF_HOME] hint line. *)
+    [graveyard] is writable. The [Error] report names the root and suggests
+    [DDF_HOME]. *)
 
 val label : t -> string option
 (** [None] for the global store; otherwise the root as shown in output, for

@@ -206,7 +206,9 @@ let test_readable_lists_a_directory_reached_twice_once () =
         [ Store.of_root Local local ]
         (Store.readable ctx))
 
-let expect_ok = function Ok () -> () | Error e -> Alcotest.fail e
+let expect_ok = function
+  | Ok () -> ()
+  | Error r -> Alcotest.fail (String.concat "\n" (Report.render r))
 
 let test_ensure_creates_root_and_graveyard () =
   with_world (fun ~tmp ~home:_ ~work:_ ->
@@ -278,15 +280,21 @@ let test_ensure_reports_an_unwritable_root_with_the_ddf_home_hint () =
           (fun () ->
             match Store.ensure (Store.of_root Global root) with
             | Ok () -> Alcotest.fail "expected an error"
-            | Error msg ->
+            | Error report ->
+                let lines = Report.render report in
                 Alcotest.(check string)
-                  "message"
-                  (Printf.sprintf
-                     "ddf: cannot write graveyard at %s: Permission denied\n\
-                     \  set DDF_HOME to a writable dir on the same volume, \
-                      e.g. DDF_HOME=$PWD/.ddf"
-                     root)
-                  msg))
+                  "title" "-- GRAVEYARD NOT WRITABLE" (List.hd lines);
+                Alcotest.(check bool)
+                  "names the root" true
+                  (T.contains
+                     ~sub:("I cannot write to the graveyard at " ^ root ^ ":")
+                     (T.prose lines));
+                Alcotest.(check bool)
+                  "quotes the OS error" true
+                  (List.mem "    Permission denied" lines);
+                Alcotest.(check bool)
+                  "suggests DDF_HOME" true
+                  (List.mem "    export DDF_HOME=$PWD/.ddf" lines)))
 
 let test_ensure_reports_a_root_that_is_a_file () =
   with_world (fun ~tmp ~home:_ ~work:_ ->
@@ -294,12 +302,12 @@ let test_ensure_reports_a_root_that_is_a_file () =
       T.write_file root "x";
       match Store.ensure (Store.of_root Env root) with
       | Ok () -> Alcotest.fail "expected an error"
-      | Error msg ->
+      | Error report ->
           Alcotest.(check bool)
             "names the root" true
-            (String.starts_with
-               ~prefix:("ddf: cannot write graveyard at " ^ root ^ ": ")
-               msg))
+            (T.contains
+               ~sub:("I cannot write to the graveyard at " ^ root ^ ":")
+               (T.prose (Report.render report))))
 
 let test_label () =
   let check name expected store =
