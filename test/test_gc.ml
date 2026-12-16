@@ -501,7 +501,8 @@ let spawn_script dir =
   let script = Filename.concat dir "fake-ddf" in
   Ts.write_file script
     "#!/bin/sh\n\
-     printf '%s\\n' \"$#\" \"$DDF_GC\" \"$DDF_HOME\" > \"$DDF_HOME/marker.tmp\"\n\
+     printf '%s\\n' \"$#\" \"$DDF_GC\" \"$DDF_HOME\" \"$(pwd -P)\" > \
+     \"$DDF_HOME/marker.tmp\"\n\
      mv \"$DDF_HOME/marker.tmp\" \"$DDF_HOME/marker\"\n";
   Unix.chmod script 0o755;
   script
@@ -545,8 +546,8 @@ let spawn_runs_self_exe_with_ddf_gc_and_the_store_as_ddf_home () =
               let marker = Filename.concat store.Store.root "marker" in
               check_bool "marker written" true (wait_for marker);
               Alcotest.(check string)
-                "no arguments, DDF_GC and DDF_HOME"
-                (String.concat "\n" [ "0"; "1"; store.root; "" ])
+                "no arguments, DDF_GC, DDF_HOME, and / as the working directory"
+                (String.concat "\n" [ "0"; "1"; store.root; "/"; "" ])
                 (Ts.read_file marker))
             [ fresh; stale ]))
 
