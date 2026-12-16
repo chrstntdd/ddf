@@ -187,6 +187,97 @@ let each_flag_means_one_thing () =
     "a short flag has one long form" []
     (disagreements (fun f -> f.short) (fun f -> f.long) flags)
 
+let fence = Str.regexp {|^ *```|}
+
+let code_lines path =
+  let rec go inside acc = function
+    | [] -> List.rev acc
+    | line :: rest when Str.string_match fence line 0 ->
+        go (not inside) acc rest
+    | line :: rest -> go inside (if inside then line :: acc else acc) rest
+  in
+  go false [] (In_channel.with_open_bin path In_channel.input_lines)
+
+(* Splits like sh: quotes group, and $(...) stays one word. *)
+let shell_words line =
+  let n = String.length line in
+  let words = ref [] and word = Buffer.create 16 and started = ref false in
+  let flush () =
+    if !started then words := Buffer.contents word :: !words;
+    Buffer.clear word;
+    started := false
+  in
+  let add c =
+    Buffer.add_char word c;
+    started := true
+  in
+  let rec plain i =
+    if i < n then
+      match line.[i] with
+      | ' ' | '\t' ->
+          flush ();
+          plain (i + 1)
+      | ('\'' | '"') as q ->
+          started := true;
+          quoted q (i + 1)
+      | '$' when i + 1 < n && line.[i + 1] = '(' ->
+          add '$';
+          subshell 0 (i + 1)
+      | c ->
+          add c;
+          plain (i + 1)
+  and quoted q i =
+    if i < n then
+      if line.[i] = q then plain (i + 1)
+      else (
+        add line.[i];
+        quoted q (i + 1))
+  and subshell depth i =
+    if i < n then (
+      let c = line.[i] in
+      add c;
+      match c with
+      | '(' -> subshell (depth + 1) (i + 1)
+      | ')' when depth = 1 -> plain (i + 1)
+      | ')' -> subshell (depth - 1) (i + 1)
+      | _ -> subshell depth (i + 1))
+  in
+  plain 0;
+  flush ();
+  List.rev !words
+
+let runs_ddf = function
+  | program :: _ -> List.mem (Filename.basename program) [ "ddf"; "ddf.exe" ]
+  | [] -> false
+
+let ddf_commands path =
+  code_lines path
+  |> List.map (fun line ->
+         let line = String.trim line in
+         if String.starts_with ~prefix:"$ " line then
+           String.sub line 2 (String.length line - 2)
+         else line)
+  |> List.filter_map (fun line ->
+         let words = shell_words line in
+         if runs_ddf words then Some (line, words) else None)
+
+let unparsable_commands path =
+  ddf_commands path
+  |> List.filter (fun (_, words) ->
+         match Lib.Cli.parse (Array.of_list words) with
+         | Ok _ | Error `Ok -> false
+         | Error (`Failed | `Usage) -> true)
+  |> List.map (fun (line, _) -> Printf.sprintf "%s: %s" path line)
+
+let docs_show_only_commands_ddf_accepts () =
+  let docs = [ "../README.md"; "../docs/undo-stack.md" ] in
+  Alcotest.(check bool)
+    "found the examples" true
+    (List.length (List.concat_map ddf_commands docs) > 8);
+  Alcotest.(check (list string))
+    "every ddf line in a code block parses" []
+    (List.concat_map unparsable_commands docs)
+
 let () =
   Alcotest.run "Lint"
     [
@@ -198,6 +289,11 @@ let () =
             env_is_read_only_through_env;
           Alcotest.test_case "docs name only variables Env knows" `Quick
             docs_name_only_known_env_vars;
+        ] );
+      ( "docs",
+        [
+          Alcotest.test_case "show only commands ddf accepts" `Quick
+            docs_show_only_commands_ddf_accepts;
         ] );
       ( "help",
         [
