@@ -167,12 +167,23 @@ let dispatch ctx : Command.t -> _ = function
   | List { anywhere } -> Cmd_list.run ctx ~anywhere
   | Purge { yes; anywhere; targets } -> Cmd_purge.run ctx ~yes ~anywhere targets
 
+type mode = Gc_pass | Command_line
+
+(* Gc.maybe_spawn runs ddf with DDF_GC=1 and no arguments. A DDF_GC the user
+   left exported must not turn [ddf PATH] into a silent no-op, so arguments
+   always mean the command line. *)
+let mode (ctx : Ctx.t) argv =
+  match (Env.get ctx Env.ddf_gc, argv) with
+  | Some "1", [| _ |] -> Gc_pass
+  | _ -> Command_line
+
 let main (ctx : Ctx.t) argv =
-  if Option.equal String.equal (Env.get ctx Env.ddf_gc) (Some "1") then
-    match Gc.run_expired ctx (Store.resolve ctx) with
-    | Ok _ -> Ctx.Exit_code.to_int `Ok
-    | Error _ -> Ctx.Exit_code.to_int `Failed
-  else
-    match parse argv with
-    | Ok command -> Ctx.Exit_code.to_int (dispatch ctx command)
-    | Error code -> Ctx.Exit_code.to_int code
+  match mode ctx argv with
+  | Gc_pass -> (
+      match Gc.run_expired ctx (Store.resolve ctx) with
+      | Ok _ -> Ctx.Exit_code.to_int `Ok
+      | Error _ -> Ctx.Exit_code.to_int `Failed)
+  | Command_line -> (
+      match parse argv with
+      | Ok command -> Ctx.Exit_code.to_int (dispatch ctx command)
+      | Error code -> Ctx.Exit_code.to_int code)

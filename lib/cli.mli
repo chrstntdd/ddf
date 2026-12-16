@@ -9,6 +9,6 @@ val parse : string array -> (Command.t, Ctx.Exit_code.t) result
 val dispatch : Ctx.t -> Command.t -> Ctx.Exit_code.outcome
 
 val main : Ctx.t -> string array -> int
-(** With [DDF_GC=1] in the environment, runs one silent GC pass over the store
-    and ignores [argv]. This is how [Gc.maybe_spawn] starts the background GC.
-*)
+(** With [DDF_GC=1] in the environment and no arguments after the program name,
+    runs one silent GC pass over the store. This is how [Gc.maybe_spawn] starts
+    the background GC. With arguments, [DDF_GC] is ignored. *)

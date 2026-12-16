@@ -575,7 +575,7 @@ let spawn_reaps_its_child_and_survives_a_missing_executable () =
         (spawn_ctx dir unreadable ~self_exe:"/nonexistent/ddf")
         unreadable)
 
-let main_with_ddf_gc_runs_one_silent_pass_and_ignores_argv () =
+let main_with_ddf_gc_and_no_arguments_runs_one_silent_pass () =
   with_store (fun dir store ->
       ignore (plant ~ts:now0 store 1);
       let ctx, io =
@@ -583,7 +583,7 @@ let main_with_ddf_gc_runs_one_silent_pass_and_ignores_argv () =
           ~env:[ ("DDF_HOME", store.root); ("DDF_GC", "1") ]
           ~now:after_retention ~cwd:dir ~home:dir ()
       in
-      Alcotest.(check int) "exit 0" 0 (Cli.main ctx [| "ddf"; "--not-a-flag" |]);
+      Alcotest.(check int) "exit 0" 0 (Cli.main ctx [| "ddf" |]);
       check_exists "expired item purged" false (item_dir store 1);
       Alcotest.(check int)
         "gc_ran logged" 1
@@ -684,7 +684,7 @@ let () =
             spawn_is_skipped_after_a_recent_gc_ran;
           case "reaps its child and survives a missing executable"
             spawn_reaps_its_child_and_survives_a_missing_executable;
-          case "the spawned ddf runs one silent pass and ignores argv"
-            main_with_ddf_gc_runs_one_silent_pass_and_ignores_argv;
+          case "DDF_GC with no arguments runs one silent pass"
+            main_with_ddf_gc_and_no_arguments_runs_one_silent_pass;
         ] );
     ]

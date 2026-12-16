@@ -155,7 +155,7 @@ Once every path passes, ddf moves them in order. If a move then fails (another v
 
 ## GC
 
-- After a discard, if the store has no `gc_ran` event in the last 24 hours, ddf starts a detached copy of itself with `DDF_GC=1` and `DDF_HOME` set to the store root, and returns at once. `DDF_GC` is internal: with it set, ddf ignores its arguments and runs one silent GC pass.
+- After a discard, if the store has no `gc_ran` event in the last 24 hours, ddf starts a detached copy of itself with `DDF_GC=1` and `DDF_HOME` set to the store root, and returns at once. `DDF_GC` is internal: with it set and no arguments, ddf runs one silent GC pass. With arguments, ddf ignores it, so a `DDF_GC` left in the environment never stops a discard.
 - Only one GC runs per store. It takes an exclusive `flock` on `graveyard/.gc.lock`. A second GC that cannot get the lock exits at once.
 - For each item older than 3 days (measured from its `discarded` event, never from file timestamps): rename `graveyard/<id>` to `graveyard/.purging/<id>`, append `purged`, then delete the tree.
 - Anything left in `.purging/` after a crash is deleted by the next GC.

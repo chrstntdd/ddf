@@ -22,7 +22,8 @@ let xdg_data_home =
 let ddf_gc =
   {
     name = "DDF_GC";
-    doc = "Makes the process one silent GC pass over DDF_HOME.";
+    doc =
+      "With no arguments, makes the process one silent GC pass over DDF_HOME.";
     visibility = Internal;
   }
 
