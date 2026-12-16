@@ -47,7 +47,7 @@ let test_refuses_a_path_with_a_nul_byte () =
         (T.exists (d // "b")))
 
 let () =
-  Alcotest.run "Fs"
+  Test_support.run "Fs"
     [
       ( "rename_noreplace",
         [

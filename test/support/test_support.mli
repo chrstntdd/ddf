@@ -51,6 +51,10 @@ val id_gen : Ddf.Ids.t QCheck2.Gen.t
 (** Valid IDs whose first 8 characters come from a two-letter alphabet, so that
     generated IDs often share prefixes of 4 or more characters. *)
 
+val run : string -> unit Alcotest.test list -> unit
+(** [Alcotest.run] that prints nothing when every test passes. On a failure it
+    prints Alcotest's report and the qcheck seed, then exits 1. *)
+
 val qcheck :
   ?count:int ->
   string ->

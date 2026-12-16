@@ -618,7 +618,7 @@ let discard_then_undo_restores_any_tree =
           && Sys.readdir (Filename.concat fx.root "graveyard") = [||]))
 
 let () =
-  Alcotest.run "Undo"
+  Test_support.run "Undo"
     [
       ( "undo",
         [

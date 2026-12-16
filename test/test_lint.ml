@@ -290,7 +290,7 @@ let every_module_opens_import () =
     (modules_without_import ())
 
 let () =
-  Alcotest.run "Lint"
+  Test_support.run "Lint"
     [
       ( "lib",
         [

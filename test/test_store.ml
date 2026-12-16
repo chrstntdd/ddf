@@ -179,7 +179,7 @@ let test_label () =
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
-  Alcotest.run "Store"
+  Test_support.run "Store"
     [
       ( "of_root",
         [

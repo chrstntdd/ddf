@@ -29,4 +29,4 @@
   %{project_root}/docs/undo-stack.md
   cram/help.t
   (glob_files %{project_root}/lib/*.ml))
- (libraries ddf alcotest str))
+ (libraries ddf test_support alcotest str))

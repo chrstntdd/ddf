@@ -225,7 +225,7 @@ let test_describe_returns_the_spec_text () =
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
-  Alcotest.run "Guard"
+  Test_support.run "Guard"
     [
       ( "reasons",
         [

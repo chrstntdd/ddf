@@ -119,7 +119,7 @@ let of_string_accepts_only_normalized_absolute_paths =
       Option.is_some (Paths.of_string s) = normalized)
 
 let () =
-  Alcotest.run "Paths"
+  Test_support.run "Paths"
     [
       ( "paths",
         [

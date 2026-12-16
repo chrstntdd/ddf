@@ -222,7 +222,7 @@ let quotes_a_shell_word_only_when_needed () =
   Alcotest.(check string) "empty" "''" (Command.shell_word "")
 
 let () =
-  Alcotest.run "Cli"
+  Test_support.run "Cli"
     [
       ("discard", List.map parse_case discard_cases);
       ("undo", List.map parse_case undo_cases);

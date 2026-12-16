@@ -493,7 +493,7 @@ let test_cross_volume_source_fails_with_the_volume_message () =
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
-  Alcotest.run "Discard"
+  Test_support.run "Discard"
     [
       ( "moving",
         [

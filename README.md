@@ -141,6 +141,8 @@ CI fails when the formatting or `ddf.opam` drift from these sources.
 opam exec -- dune runtest
 ```
 
+A passing run prints nothing. A failing suite prints its full Alcotest report and the qcheck seed. Replay the same property inputs with `QCHECK_SEED=<seed> opam exec -- dune runtest --force`.
+
 ## Execution
 
 Once the built with `dune`, you can invoke the executable directly:

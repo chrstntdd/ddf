@@ -351,7 +351,7 @@ let a_store_named_two_ways_purges_its_items () =
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
-  Alcotest.run "Purge"
+  Test_support.run "Purge"
     [
       ( "confirmation",
         [

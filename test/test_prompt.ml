@@ -33,7 +33,7 @@ let confirm_reads_answer () =
   Alcotest.(check bool) "end of input is no" false (Prompt.confirm ctx "again?")
 
 let () =
-  Alcotest.run "Prompt"
+  Test_support.run "Prompt"
     [
       ( "prompt",
         [

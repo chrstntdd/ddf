@@ -682,7 +682,7 @@ let undo_walks_the_stack_newest_first =
       walk (List.length items) events [] = live)
 
 let () =
-  Alcotest.run "Ledger"
+  Test_support.run "Ledger"
     [
       ("project", [ project_matches_the_model ]);
       ( "load",
