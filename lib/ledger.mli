@@ -51,8 +51,17 @@ val restorable : scope -> view -> item list
 val find : view -> Ids.t -> item option
 (** The item with this exact ID, of any status. *)
 
+val dedupe : item list -> item list
+(** Keeps the first item of each [item_id], in order. *)
+
+val group_by_op : item list -> op list
+(** Groups items by [op_id], ops in the order their first item appears and items
+    in input order. Each op has at least one item, and its [discarded_at] is the
+    earliest of its items. *)
+
 val ops : item list -> op list
-(** Groups items by [op_id]. Newest op first. *)
+(** For items newest first, as [project] and [restorable] give them: groups them
+    by op, newest op first, each op's items in discard order. *)
 
 val short : view -> Ids.t -> string
 (** [Ids.short] over every op and item ID in the view. *)

@@ -198,38 +198,6 @@ let resolve (ctx : Ctx.t) view arg =
       Report.print ctx (Report.no_match arg);
       None
 
-let dedupe items =
-  List.fold_left
-    (fun kept (item : Ledger.item) ->
-      if
-        List.exists
-          (fun (k : Ledger.item) -> Ids.equal k.item_id item.item_id)
-          kept
-      then kept
-      else kept @ [ item ])
-    [] items
-
-let by_op (items : Ledger.item list) : Ledger.op list =
-  let op_ids =
-    List.fold_left
-      (fun ids (i : Ledger.item) ->
-        if List.exists (Ids.equal i.op_id) ids then ids else ids @ [ i.op_id ])
-      [] items
-  in
-  List.map
-    (fun op_id ->
-      let members =
-        List.filter (fun (i : Ledger.item) -> Ids.equal i.op_id op_id) items
-      in
-      let first = List.hd members in
-      {
-        Ledger.op_id;
-        argv = first.argv;
-        discarded_at = first.discarded_at;
-        items = members;
-      })
-    op_ids
-
 let selected_ops (ctx : Ctx.t) view targets =
   match targets with
   | [] -> (
@@ -240,7 +208,8 @@ let selected_ops (ctx : Ctx.t) view targets =
           ([], false))
   | _ ->
       let picked = List.map (resolve ctx view) targets in
-      ( by_op (dedupe (List.concat_map (Option.value ~default:[]) picked)),
+      ( Ledger.group_by_op
+          (Ledger.dedupe (List.concat_map (Option.value ~default:[]) picked)),
         List.exists Option.is_none picked )
 
 let summary (ctx : Ctx.t) short (op : Ledger.op) tally =

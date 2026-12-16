@@ -15,16 +15,6 @@ let restorable_items : Ledger.target -> Ledger.item list = function
   | Op op -> List.filter Ledger.is_restorable op.items
   | Item item -> List.filter Ledger.is_restorable [ item ]
 
-let dedupe items =
-  let seen = Ids.Table.create 16 in
-  List.filter
-    (fun (item : Ledger.item) ->
-      let key = item.item_id in
-      let fresh = not (Ids.Table.mem seen key) in
-      Ids.Table.replace seen key ();
-      fresh)
-    items
-
 let select (ctx : Ctx.t) ~anywhere view targets =
   match targets with
   | [] ->
@@ -50,7 +40,7 @@ let select (ctx : Ctx.t) ~anywhere view targets =
                 ] )
       in
       let picked, errors = List.fold_left resolve ([], []) targets in
-      if List.is_empty errors then Ok (dedupe picked) else Error errors
+      if List.is_empty errors then Ok (Ledger.dedupe picked) else Error errors
 
 let confirmed (ctx : Ctx.t) ~yes items =
   yes

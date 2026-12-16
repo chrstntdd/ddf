@@ -163,27 +163,47 @@ let load (ctx : Ctx.t) (store : Store.t) : view =
     | Ok items -> items
     | Error msg -> note msg
 
-let ops items =
-  let order = ref [] and groups = Ids.Table.create 16 in
-  List.iter
+let dedupe items =
+  let seen = Ids.Table.create 16 in
+  List.filter
     (fun (item : item) ->
-      let key = item.op_id in
-      match Ids.Table.find_opt groups key with
-      | Some members -> Ids.Table.replace groups key (item :: members)
-      | None ->
-          order := key :: !order;
-          Ids.Table.replace groups key [ item ])
-    items;
-  List.rev !order
-  |> List.map (fun key ->
-         let items = Ids.Table.find groups key in
-         let first = List.hd items in
-         let discarded_at =
-           List.fold_left
-             (fun acc (i : item) -> Float.min acc i.discarded_at)
-             first.discarded_at items
-         in
-         { op_id = first.op_id; argv = first.argv; discarded_at; items })
+      let fresh = not (Ids.Table.mem seen item.item_id) in
+      Ids.Table.replace seen item.item_id ();
+      fresh)
+    items
+
+let group_by_op items =
+  let groups = Ids.Table.create 16 in
+  let order =
+    List.fold_left
+      (fun order (item : item) ->
+        match Ids.Table.find_opt groups item.op_id with
+        | Some (first, rest) ->
+            Ids.Table.replace groups item.op_id (first, item :: rest);
+            order
+        | None ->
+            Ids.Table.replace groups item.op_id (item, []);
+            item.op_id :: order)
+      [] items
+  in
+  List.rev order
+  |> List.filter_map (fun op_id ->
+         Ids.Table.find_opt groups op_id
+         |> Option.map (fun ((first : item), rest) ->
+                let items = first :: List.rev rest in
+                {
+                  op_id;
+                  argv = first.argv;
+                  discarded_at =
+                    List.fold_left
+                      (fun acc (i : item) -> Float.min acc i.discarded_at)
+                      first.discarded_at items;
+                  items;
+                }))
+
+let ops items =
+  group_by_op items
+  |> List.map (fun op -> { op with items = List.rev op.items })
   |> List.stable_sort (fun (a : op) (b : op) ->
          Float.compare b.discarded_at a.discarded_at)
 
