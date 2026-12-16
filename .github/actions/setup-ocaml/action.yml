@@ -49,6 +49,13 @@ runs:
       shell: bash
       run: echo "$HOME/.opam-bin" >> "$GITHUB_PATH"
 
+    # setup-ocaml apt-installs darcs and mercurial against the image's stale
+    # index, fails, then retries after an update, leaving a notice on the run.
+    - name: Refresh apt index
+      if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update -qq > /dev/null
+
     # Its own cache is off: it saves before deps are installed, so warm runs
     # would still build dune and every dep.
     - name: Set up OCaml ${{ inputs.ocaml-compiler }}
@@ -62,6 +69,7 @@ runs:
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        opam install . --deps-only ${{ inputs.with-test == 'true' && '--with-test' || '' }} ${{ inputs.extra-packages }}
+        opam install . --deps-only ${{ inputs.with-test == 'true' && '--with-test' || '' }}
+        if [ -n "${{ inputs.extra-packages }}" ]; then opam install ${{ inputs.extra-packages }}; fi
         mkdir -p ~/.opam-bin
         cp "$(command -v opam)" ~/.opam-bin/opam
