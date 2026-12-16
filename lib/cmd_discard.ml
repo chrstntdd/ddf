@@ -85,8 +85,8 @@ let unlogged ~arg ~src ~dest e =
         Text "Undo will not find it. To put it back yourself, run:";
         Indented
           [
-            Printf.sprintf "mv %s %s" (Report.shell_word dest)
-              (Report.shell_word src);
+            Printf.sprintf "mv %s %s" (Command.shell_word dest)
+              (Command.shell_word src);
           ];
       ]
 
@@ -102,12 +102,17 @@ let refusal arg reason =
     | Store_dir ->
         [
           Text "To empty the graveyard, run:";
-          Indented [ "ddf purge --anywhere" ];
+          Indented
+            [
+              Command.to_shell
+                (Purge { yes = false; anywhere = true; targets = [] });
+            ];
         ]
     | Cwd_or_ancestor | Home_toplevel | Git_root ->
         [
           Text "If you are sure, run:";
-          Indented [ "ddf -f " ^ Report.shell_word arg ];
+          Indented
+            [ Command.to_shell (Discard { force = true; paths = [ arg ] }) ];
         ]
   in
   Report.make "PROTECTED PATH" (because :: hint)
@@ -193,8 +198,8 @@ let summary (ctx : Ctx.t) (store : Store.t) ~short ~moved =
         ^ Paths.display ~cwd:ctx.cwd
             (try Unix.realpath root with Unix.Unix_error _ -> root)
   in
-  Printf.sprintf "discarded %d %s%s (op %s) · undo: ddf undo %s" moved noun
-    target short short
+  Printf.sprintf "discarded %d %s%s (op %s) · undo: %s" moved noun target short
+    (Command.to_shell (Undo { targets = [ short ] }))
 
 let run_in_store (ctx : Ctx.t) store ~force args db =
   let op_id = Ids.generate () in

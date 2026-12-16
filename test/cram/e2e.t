@@ -104,7 +104,9 @@ Purge needs -y without a terminal, then deletes for good.
   A purge deletes items for good, so I ask first. I cannot ask here because stdin
   is not a terminal.
   
-  Hint: Pass -y to purge without asking.
+  Hint: To purge without asking, run:
+  
+      ddf purge -y
   
   [1]
   $ run ddf purge -y

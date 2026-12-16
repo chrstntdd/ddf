@@ -1,11 +1,5 @@
 open Cmdliner
 
-type command =
-  | Discard of { force : bool; paths : string list }
-  | Undo of { targets : string list }
-  | List of { anywhere : bool }
-  | Purge of { yes : bool; anywhere : bool; targets : string list }
-
 let version = "0.1.0"
 
 let exits =
@@ -43,7 +37,8 @@ let discard_term =
       & info [] ~docv:"PATH"
           ~doc:"A file or directory to discard. At least one is required.")
   in
-  Term.(const (fun force paths -> Discard { force; paths }) $ force $ paths)
+  Term.(
+    const (fun force paths -> Command.Discard { force; paths }) $ force $ paths)
 
 let undo_cmd =
   let targets =
@@ -72,7 +67,7 @@ let undo_cmd =
               "Items without a conflict are restored even when others fail. \
                Any failure exits 1.";
             ]))
-    Term.(const (fun targets -> Undo { targets }) $ targets)
+    Term.(const (fun targets -> Command.Undo { targets }) $ targets)
 
 let list_cmd =
   Cmd.v
@@ -85,7 +80,7 @@ let list_cmd =
               "Each operation shows its short ID, its age, the time left \
                before ddf deletes it, and the command that made it.";
             ]))
-    Term.(const (fun anywhere -> List { anywhere }) $ anywhere_flag)
+    Term.(const (fun anywhere -> Command.List { anywhere }) $ anywhere_flag)
 
 let purge_cmd =
   let yes =
@@ -106,7 +101,7 @@ let purge_cmd =
     match (anywhere, targets) with
     | true, _ :: _ ->
         `Error (true, "--anywhere applies only when no TARGET is given")
-    | _ -> `Ok (Purge { yes; anywhere; targets })
+    | _ -> `Ok (Command.Purge { yes; anywhere; targets })
   in
   Cmd.v
     (Cmd.info "purge" ~exits ~doc:"Delete items from the graveyard for good."
@@ -124,7 +119,7 @@ let purge_cmd =
             ]))
     Term.(ret (const purge $ yes $ anywhere_flag $ targets))
 
-let subcommands = [ undo_cmd; list_cmd; purge_cmd ]
+let commands = [ undo_cmd; list_cmd; purge_cmd ]
 
 let info =
   Cmd.info "ddf" ~version ~exits
@@ -154,10 +149,8 @@ let info =
           ])
 
 let discard_cmd = Cmd.v info discard_term
-let group = Cmd.group ~default:discard_term info subcommands
-
-let is_subcommand word =
-  List.exists (fun cmd -> Cmd.name cmd = word) subcommands
+let group = Cmd.group ~default:discard_term info commands
+let is_subcommand word = List.mem word Command.subcommands
 
 let cmd_for argv =
   match Array.to_list argv with
@@ -167,14 +160,14 @@ let cmd_for argv =
       discard_cmd
   | _ -> group
 
-let parse argv : (command, Ctx.Exit_code.t) result =
+let parse argv : (Command.t, Ctx.Exit_code.t) result =
   match Cmd.eval_value ~argv (cmd_for argv) with
   | Ok (`Ok command) -> Ok command
   | Ok (`Help | `Version) -> Error `Ok
   | Error (`Parse | `Term) -> Error `Usage
   | Error `Exn -> Error `Failed
 
-let dispatch ctx = function
+let dispatch ctx : Command.t -> _ = function
   | Discard { force; paths } -> Cmd_discard.run ctx ~force paths
   | Undo { targets } -> Cmd_undo.run ctx targets
   | List { anywhere } -> Cmd_list.run ctx ~anywhere

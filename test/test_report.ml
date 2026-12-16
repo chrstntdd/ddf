@@ -38,13 +38,6 @@ let wraps_text_at_80_columns_and_never_wraps_snippets () =
             Indented [ long ];
           ]))
 
-let quotes_a_shell_word_only_when_needed () =
-  Alcotest.(check string)
-    "bare" "../home/Documents"
-    (Report.shell_word "../home/Documents");
-  Alcotest.(check string) "space" "'my dir'" (Report.shell_word "my dir");
-  Alcotest.(check string) "empty" "''" (Report.shell_word "")
-
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "Report"
@@ -56,7 +49,4 @@ let () =
           case "wraps text at 80 columns and never wraps snippets"
             wraps_text_at_80_columns_and_never_wraps_snippets;
         ] );
-      ( "shell_word",
-        [ case "quotes only when needed" quotes_a_shell_word_only_when_needed ]
-      );
     ]

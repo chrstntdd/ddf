@@ -1,4 +1,4 @@
-(** Paths ddf refuses to discard without [-y]. See the spec's Guard table. *)
+(** Paths ddf refuses to discard without [-f]. See the spec's Guard table. *)
 
 type reason =
   | Root

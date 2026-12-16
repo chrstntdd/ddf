@@ -83,14 +83,15 @@ let purge (ctx : Ctx.t) store ~yes items : Ctx.Exit_code.outcome =
       failures;
     if failures = [] then `Ok else `Failed
 
-let confirmation_needed =
+let confirmation_needed ~anywhere targets =
   Report.make "CONFIRMATION NEEDED"
     Report.
       [
         Text
           "A purge deletes items for good, so I ask first. I cannot ask here \
            because stdin is not a terminal.";
-        Text "Hint: Pass -y to purge without asking.";
+        Text "Hint: To purge without asking, run:";
+        Indented [ Command.to_shell (Purge { yes = true; anywhere; targets }) ];
       ]
 
 let nothing_to_purge (ctx : Ctx.t) ~anywhere targets =
@@ -109,6 +110,6 @@ let run (ctx : Ctx.t) ~yes ~anywhere targets : Ctx.Exit_code.outcome =
       nothing_to_purge ctx ~anywhere targets;
       `Ok
   | Ok _ when (not yes) && not ctx.stdin_tty ->
-      Report.print ctx confirmation_needed;
+      Report.print ctx (confirmation_needed ~anywhere targets);
       `Failed
   | Ok selected -> purge ctx store ~yes selected

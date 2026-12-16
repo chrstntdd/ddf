@@ -4,14 +4,14 @@ let quote s = Printf.sprintf "%S" s
 let quoted_list xs = "[" ^ String.concat "; " (List.map quote xs) ^ "]"
 
 let show = function
-  | Ok (Cli.Discard { force; paths }) ->
+  | Ok (Command.Discard { force; paths }) ->
       Printf.sprintf "Discard { force = %b; paths = %s }" force
         (quoted_list paths)
-  | Ok (Cli.Undo { targets }) ->
+  | Ok (Command.Undo { targets }) ->
       Printf.sprintf "Undo { targets = %s }" (quoted_list targets)
-  | Ok (Cli.List { anywhere }) ->
+  | Ok (Command.List { anywhere }) ->
       Printf.sprintf "List { anywhere = %b }" anywhere
-  | Ok (Cli.Purge { yes; anywhere; targets }) ->
+  | Ok (Command.Purge { yes; anywhere; targets }) ->
       Printf.sprintf "Purge { yes = %b; anywhere = %b; targets = %s }" yes
         anywhere (quoted_list targets)
   | Error code -> Printf.sprintf "Error %d" (Ctx.Exit_code.to_int code)
@@ -19,12 +19,12 @@ let show = function
 let result_t =
   Alcotest.testable (fun ppf r -> Format.pp_print_string ppf (show r)) ( = )
 
-let discards ?(force = false) paths = Ok (Cli.Discard { force; paths })
-let undoes targets = Ok (Cli.Undo { targets })
-let lists ?(anywhere = false) () = Ok (Cli.List { anywhere })
+let discards ?(force = false) paths = Ok (Command.Discard { force; paths })
+let undoes targets = Ok (Command.Undo { targets })
+let lists ?(anywhere = false) () = Ok (Command.List { anywhere })
 
 let purges ?(yes = false) ?(anywhere = false) targets =
-  Ok (Cli.Purge { yes; anywhere; targets })
+  Ok (Command.Purge { yes; anywhere; targets })
 
 let usage_error = Error `Usage
 let exits_cleanly = Error `Ok
@@ -153,6 +153,62 @@ let main_case name args expected =
   Alcotest.test_case name `Quick (fun () ->
       Alcotest.(check int) "exit code" expected (exit_code_for args))
 
+module G = QCheck2.Gen
+
+let word_gen =
+  G.oneof_list
+    [
+      "a";
+      "dist";
+      "node_modules";
+      "undo";
+      "list";
+      "purge";
+      "pur";
+      "-x";
+      "-f";
+      "--force";
+      "--anywhere";
+      "-y";
+      "--";
+      "-";
+      "cafe";
+      "7f3a";
+      "./undo";
+      "a b";
+      "it's";
+      "$HOME";
+    ]
+
+let command_gen =
+  let open G in
+  let words = list_size (int_range 0 3) word_gen in
+  oneof
+    [
+      map2
+        (fun force (p, ps) -> Command.Discard { force; paths = p :: ps })
+        bool (pair word_gen words);
+      map (fun targets -> Command.Undo { targets }) words;
+      map (fun anywhere -> Command.List { anywhere }) bool;
+      map3
+        (fun yes anywhere targets ->
+          Command.Purge
+            { yes; anywhere; targets = (if anywhere then [] else targets) })
+        bool bool words;
+    ]
+
+let render_parses_back =
+  Test_support.qcheck "parse (render c) = c for any command" command_gen
+    ~print:(fun c -> String.concat " " (Command.render c))
+    (fun c -> Cli.parse (Array.of_list (Command.render c)) = Ok c)
+
+let quotes_a_shell_word_only_when_needed () =
+  Alcotest.(check string)
+    "bare" "../home/Documents"
+    (Command.shell_word "../home/Documents");
+  Alcotest.(check string) "space" "'my dir'" (Command.shell_word "my dir");
+  Alcotest.(check string) "empty" "''" (Command.shell_word "")
+
 let () =
   Alcotest.run "Cli"
     [
@@ -162,6 +218,12 @@ let () =
       ("purge", List.map parse_case purge_cases);
       ("usage errors", List.map parse_case usage_error_cases);
       ("help and version", List.map parse_case exit_zero_cases);
+      ( "render",
+        [
+          render_parses_back;
+          Alcotest.test_case "quotes a shell word only when needed" `Quick
+            quotes_a_shell_word_only_when_needed;
+        ] );
       ( "main",
         [
           main_case "main returns 2 for bare ddf" [] 2;

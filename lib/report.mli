@@ -24,7 +24,3 @@ val no_match : string -> t
 
 val ambiguous : string -> string list -> t
 (** A target that matches several candidates, one rendered line each. *)
-
-val shell_word : string -> string
-(** The argument as typed into a shell: unchanged when it is safe bare, quoted
-    otherwise. *)

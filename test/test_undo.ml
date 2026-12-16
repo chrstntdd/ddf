@@ -267,7 +267,9 @@ let test_unknown_target_exits_1 () =
           "";
           "I cannot find a discarded item or operation that matches 'nope'.";
           "";
-          "Hint: `ddf list --anywhere` shows everything you can restore.";
+          "Hint: This shows everything you can restore:";
+          "";
+          "    ddf list --anywhere";
           "";
         ]
       in

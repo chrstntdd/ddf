@@ -18,3 +18,10 @@
   test_gc)
  (package test)
  (libraries lib test_support alcotest qcheck-core qcheck-alcotest unix))
+
+(test
+ (name test_lint)
+ (package test)
+ (deps
+  (glob_files %{project_root}/lib/*.ml))
+ (libraries lib alcotest str))

@@ -26,24 +26,14 @@ let render report =
 
 let print (ctx : Ctx.t) report = List.iter ctx.err (render report)
 
-let is_safe = function
-  | 'a' .. 'z'
-  | 'A' .. 'Z'
-  | '0' .. '9'
-  | '-' | '_' | '.' | '/' | ',' | ':' | '@' | '+' | '=' ->
-      true
-  | _ -> false
-
-let shell_word s =
-  if s <> "" && String.for_all is_safe s then s else Filename.quote s
-
 let no_match arg =
   make "NOTHING MATCHES"
     [
       Text
         (Printf.sprintf
            "I cannot find a discarded item or operation that matches '%s'." arg);
-      Text "Hint: `ddf list --anywhere` shows everything you can restore.";
+      Text "Hint: This shows everything you can restore:";
+      Indented [ Command.to_shell (List { anywhere = true }) ];
     ]
 
 let ambiguous arg candidates =

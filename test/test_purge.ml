@@ -106,7 +106,9 @@ let without_tty_and_without_yes_nothing_is_deleted () =
            because stdin";
           "is not a terminal.";
           "";
-          "Hint: Pass -y to purge without asking.";
+          "Hint: To purge without asking, run:";
+          "";
+          "    ddf purge -y";
           "";
         ]
         err;
