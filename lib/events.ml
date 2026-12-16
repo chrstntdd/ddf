@@ -59,7 +59,8 @@ let schema =
   cwd     TEXT    NOT NULL,
   argv    TEXT    NOT NULL,
   detail  TEXT
-)|}
+);
+CREATE INDEX IF NOT EXISTS events_item_id ON events (item_id)|}
 
 let busy_timeout_ms = 5000
 
@@ -138,33 +139,57 @@ let with_stmt db sql f =
     (fun () -> f stmt)
 
 let text = function Some s -> Sqlite3.Data.TEXT s | None -> Sqlite3.Data.NULL
+let columns = "ts, op_id, item_id, kind, src, dest, cwd, argv, detail"
 
-let append db d =
+let values d =
+  Sqlite3.Data.
+    [
+      FLOAT d.ts;
+      TEXT (Ids.to_string d.op_id);
+      text (Option.map Ids.to_string d.item_id);
+      TEXT (kind_to_string d.kind);
+      text d.src;
+      text d.dest;
+      TEXT d.cwd;
+      TEXT d.argv;
+      text d.detail;
+    ]
+
+let run_insert db sql values =
   try
-    with_stmt db
-      "INSERT INTO events (ts, op_id, item_id, kind, src, dest, cwd, argv, \
-       detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" (fun stmt ->
-        let values =
-          Sqlite3.Data.
-            [
-              FLOAT d.ts;
-              TEXT (Ids.to_string d.op_id);
-              text (Option.map Ids.to_string d.item_id);
-              TEXT (kind_to_string d.kind);
-              text d.src;
-              text d.dest;
-              TEXT d.cwd;
-              TEXT d.argv;
-              text d.detail;
-            ]
+    with_stmt db sql (fun stmt ->
+        let error rc =
+          Error (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db)
         in
         match Sqlite3.bind_values stmt values with
         | Sqlite3.Rc.OK -> (
             match Sqlite3.step stmt with
-            | Sqlite3.Rc.DONE -> Ok ()
-            | rc -> Error (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db))
-        | rc -> Error (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db))
+            | Sqlite3.Rc.DONE -> Ok (Sqlite3.changes db)
+            | rc -> error rc)
+        | rc -> error rc)
   with Sqlite3.Error msg -> Error msg
+
+let append db d =
+  run_insert db
+    (Printf.sprintf "INSERT INTO events (%s) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+       columns)
+    (values d)
+  |> Result.map ignore
+
+(* One statement, so the check and the insert are atomic. *)
+let append_if_latest db ~latest_seq d =
+  match d.item_id with
+  | None -> Error "append_if_latest needs an event with an item"
+  | Some item_id ->
+      run_insert db
+        (Printf.sprintf
+           "INSERT INTO events (%s) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE \
+            (SELECT MAX(seq) FROM events WHERE item_id = ?) = ?"
+           columns)
+        (values d
+        @ Sqlite3.Data.
+            [ TEXT (Ids.to_string item_id); INT (Int64.of_int latest_seq) ])
+      |> Result.map (function 0 -> `Superseded | _ -> `Appended)
 
 let column_text stmt i =
   match Sqlite3.column stmt i with Sqlite3.Data.TEXT s -> Some s | _ -> None
@@ -220,6 +245,3 @@ let last_gc db =
       step_rows db stmt (fun stmt ->
           result := Some (Sqlite3.column_double stmt 0));
       !result)
-
-let append_if_latest db ~latest_seq:_ d =
-  Result.map (fun () -> `Appended) (append db d)
