@@ -30,8 +30,8 @@ let op ?(ago = minute) ~id:op_id ~argv items =
   in
   { Ledger.op_id = id op_id; argv; discarded_at; items = List.map item items }
 
-let render ?(all = false) ?(is_dir = fun _ -> false) ops =
-  Render.list ~now ~cwd ~retention ~all ~is_dir ops
+let render ?(is_dir = fun _ -> false) ops =
+  Render.list ~now ~cwd ~retention ~is_dir ops
 
 let check_lines expected actual =
   Alcotest.(check (list string)) "lines" expected actual
@@ -228,28 +228,6 @@ let lists_only_restorable_items_by_default () =
     [ "op 7f3a · 1h ago · expires in 2d 23h · ddf a b c d"; "  1001  a" ]
     (render [ mixed_status_op () ])
 
-let shows_every_status_after_the_path_with_all () =
-  check_lines
-    [
-      "op 7f3a · 1h ago · expires in 2d 23h · ddf a b c d";
-      "  1001  a  restorable";
-      "  2002  b  restored";
-      "  3003  c  expired";
-      "  4004  d  purged";
-    ]
-    (render ~all:true [ mixed_status_op () ])
-
-let puts_the_slash_before_the_status_with_all () =
-  check_lines
-    [
-      "op 7f3a · 1h ago · expires in 2d 23h · ddf a b c d";
-      "  1001  a/  restorable";
-      "  2002  b/  restored";
-      "  3003  c/  expired";
-      "  4004  d/  purged";
-    ]
-    (render ~all:true ~is_dir:(fun _ -> true) [ mixed_status_op () ])
-
 let drops_an_op_whose_items_are_all_restored () =
   let restored =
     op ~id:"7f3a" ~argv:"ddf a" [ (Ledger.Restored, "1001", "/work/proj/a") ]
@@ -262,24 +240,16 @@ let drops_an_op_whose_items_are_all_restored () =
     [ "op 2e88 · 2m ago · expires in 2d 23h · ddf b"; "  2002  b" ]
     (render [ restored; live ])
 
-let keeps_an_op_whose_items_are_all_restored_with_all () =
-  let restored =
-    op ~id:"7f3a" ~argv:"ddf a" [ (Ledger.Restored, "1001", "/work/proj/a") ]
-  in
-  check_lines
-    [ "op 7f3a · 1m ago · expires in 2d 23h · ddf a"; "  1001  a  restored" ]
-    (render ~all:true [ restored ])
-
 let says_expired_in_the_header_past_retention () =
   let o =
     op
       ~ago:((3. *. day) +. hour)
       ~id:"7f3a" ~argv:"ddf a"
-      [ (Ledger.Expired, "1001", "/work/proj/a") ]
+      [ (restorable, "1001", "/work/proj/a") ]
   in
   check_lines
-    [ "op 7f3a · 3d ago · expired · ddf a"; "  1001  a  expired" ]
-    (render ~all:true [ o ])
+    [ "op 7f3a · 3d ago · expired · ddf a"; "  1001  a" ]
+    (render [ o ])
 
 let renders_no_lines_for_no_ops () = check_lines [] (render [])
 
@@ -310,14 +280,8 @@ let () =
             grows_short_ids_for_a_prefix_shared_with_a_hidden_item;
           Alcotest.test_case "lists only restorable items by default" `Quick
             lists_only_restorable_items_by_default;
-          Alcotest.test_case "shows every status after the path with all" `Quick
-            shows_every_status_after_the_path_with_all;
-          Alcotest.test_case "puts the slash before the status with all" `Quick
-            puts_the_slash_before_the_status_with_all;
           Alcotest.test_case "drops an op whose items are all restored" `Quick
             drops_an_op_whose_items_are_all_restored;
-          Alcotest.test_case "keeps an op whose items are all restored with all"
-            `Quick keeps_an_op_whose_items_are_all_restored_with_all;
           Alcotest.test_case "says expired in the header past retention" `Quick
             says_expired_in_the_header_past_retention;
           Alcotest.test_case "renders no lines for no ops" `Quick

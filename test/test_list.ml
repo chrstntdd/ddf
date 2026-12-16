@@ -54,13 +54,13 @@ let count_kind fx kind =
   List.length
     (List.filter (fun (e : Events.t) -> e.event.kind = kind) (events fx))
 
-let list ?(anywhere = false) ?(all = false) fx =
+let list ?(anywhere = false) fx =
   let ctx, io =
     T.ctx
       ~env:[ ("DDF_HOME", fx.root) ]
       ~now ~argv:[ "ddf"; "list" ] ~cwd:fx.work ~home:fx.dir ()
   in
-  let code = Cmd_list.run ctx ~anywhere ~all in
+  let code = Cmd_list.run ctx ~anywhere in
   (code, T.lines io.out, T.lines io.err)
 
 let code_t =
@@ -131,34 +131,6 @@ let test_scope_hides_items_outside_cwd_and_anywhere_shows_them () =
         (List.filteri (fun i _ -> i < 2) wide);
       Alcotest.(check int) "all lines" 7 (List.length wide))
 
-let test_all_shows_restored_and_expired_items_with_status () =
-  with_fixture (fun fx ->
-      let in_work name = Filename.concat fx.work name in
-      ignore
-        (discard fx ~ts:(now -. 300.) ~argv:"ddf a b c" ~op:"5555000000000000"
-           ~item:"a1a1000000000000" ~src:(in_work "live.txt") File);
-      let restored =
-        discard fx ~ts:(now -. 300.) ~argv:"ddf a b c" ~op:"5555000000000000"
-          ~item:"b2b2000000000000" ~src:(in_work "back.txt") File
-      in
-      append fx Restored ~op:"6666000000000000" ~item:"b2b2000000000000"
-        ~src:(in_work "back.txt") ~dest:restored ();
-      let gone =
-        discard fx ~ts:(now -. 300.) ~argv:"ddf a b c" ~op:"5555000000000000"
-          ~item:"c3c3000000000000" ~src:(in_work "gone.txt") File
-      in
-      Unix.unlink gone;
-      let code, out, _ = list ~all:true fx in
-      Alcotest.check code_t "exit" Ok code;
-      Alcotest.check strings "stdout"
-        [
-          "op 5555 · 5m ago · expires in 2d 23h · ddf a b c";
-          "  a1a1  live.txt  restorable";
-          "  b2b2  back.txt  restored";
-          "  c3c3  gone.txt  expired";
-        ]
-        out)
-
 let test_default_view_hides_non_restorable_items () =
   with_fixture (fun fx ->
       let in_work name = Filename.concat fx.work name in
@@ -219,8 +191,6 @@ let () =
             test_files_have_no_trailing_slash;
           Alcotest.test_case "scope hides outside items and anywhere shows them"
             `Quick test_scope_hides_items_outside_cwd_and_anywhere_shows_them;
-          Alcotest.test_case "all shows restored and expired items" `Quick
-            test_all_shows_restored_and_expired_items_with_status;
           Alcotest.test_case "default view hides non restorable items" `Quick
             test_default_view_hides_non_restorable_items;
           Alcotest.test_case "an expired item disappears and is logged once"

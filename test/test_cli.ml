@@ -9,8 +9,8 @@ let show = function
         interactive yolo (quoted_list paths)
   | Ok (Cli.Undo { targets }) ->
       Printf.sprintf "Undo { targets = %s }" (quoted_list targets)
-  | Ok (Cli.List { anywhere; all }) ->
-      Printf.sprintf "List { anywhere = %b; all = %b }" anywhere all
+  | Ok (Cli.List { anywhere }) ->
+      Printf.sprintf "List { anywhere = %b }" anywhere
   | Ok (Cli.Purge { yes; expired_only; quiet; targets }) ->
       Printf.sprintf
         "Purge { yes = %b; expired_only = %b; quiet = %b; targets = %s }" yes
@@ -24,9 +24,7 @@ let discards ?(interactive = false) ?(yolo = false) paths =
   Ok (Cli.Discard { interactive; yolo; paths })
 
 let undoes targets = Ok (Cli.Undo { targets })
-
-let lists ?(anywhere = false) ?(all = false) () =
-  Ok (Cli.List { anywhere; all })
+let lists ?(anywhere = false) () = Ok (Cli.List { anywhere })
 
 let purges ?(yes = false) ?(expired_only = false) ?(quiet = false) targets =
   Ok (Cli.Purge { yes; expired_only; quiet; targets })
@@ -99,13 +97,7 @@ let list_cases =
   [
     ("list", [ "list" ], lists ());
     ("list --anywhere", [ "list"; "--anywhere" ], lists ~anywhere:true ());
-    ("list --all", [ "list"; "--all" ], lists ~all:true ());
-    ( "list --anywhere --all",
-      [ "list"; "--anywhere"; "--all" ],
-      lists ~anywhere:true ~all:true () );
-    ( "list --all --anywhere in either order",
-      [ "list"; "--all"; "--anywhere" ],
-      lists ~anywhere:true ~all:true () );
+    ("list has no --all", [ "list"; "--all" ], usage_error);
   ]
 
 let purge_cases =

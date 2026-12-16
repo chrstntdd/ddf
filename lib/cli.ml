@@ -3,7 +3,7 @@ open Cmdliner
 type command =
   | Discard of { interactive : bool; yolo : bool; paths : string list }
   | Undo of { targets : string list }
-  | List of { anywhere : bool; all : bool }
+  | List of { anywhere : bool }
   | Purge of {
       yes : bool;
       expired_only : bool;
@@ -84,14 +84,6 @@ let undo_cmd =
     Term.(const (fun targets -> Undo { targets }) $ targets)
 
 let list_cmd =
-  let all =
-    Arg.(
-      value & flag
-      & info [ "all" ]
-          ~doc:
-            "Also show restored, expired and purged items, with a status after \
-             each path.")
-  in
   Cmd.v
     (Cmd.info "list" ~exits ~doc:"Show what can be restored."
        ~man:
@@ -102,8 +94,7 @@ let list_cmd =
               "Each operation shows its short ID, its age, the time left \
                before ddf deletes it, and the command that made it.";
             ]))
-    Term.(
-      const (fun anywhere all -> List { anywhere; all }) $ anywhere_flag $ all)
+    Term.(const (fun anywhere -> List { anywhere }) $ anywhere_flag)
 
 let purge_cmd =
   let yes =
@@ -202,7 +193,7 @@ let dispatch ctx = function
   | Discard { interactive; yolo; paths } ->
       Cmd_discard.run ctx ~interactive ~yolo paths
   | Undo { targets } -> Cmd_undo.run ctx targets
-  | List { anywhere; all } -> Cmd_list.run ctx ~anywhere ~all
+  | List { anywhere } -> Cmd_list.run ctx ~anywhere
   | Purge { yes; expired_only; quiet; targets } ->
       Cmd_purge.run ctx ~yes ~expired_only ~quiet targets
 

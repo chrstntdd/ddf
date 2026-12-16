@@ -10,12 +10,10 @@ val list :
   now:float ->
   cwd:string ->
   retention:float ->
-  all:bool ->
   is_dir:(string -> bool) ->
   Ledger.op list ->
   string list
 (** The lines of [ddf list], in the format of the spec. Short IDs are computed
     over every op and item ID in the input. [is_dir] is called with an item's
-    [dest] to decide the trailing [/]. Without [all], only [Restorable] items
-    appear, and ops with none are dropped. With [all], every item appears with
-    its status after the path. *)
+    [dest] to decide the trailing [/]. Only [Restorable] items appear, and ops
+    with none are dropped. *)

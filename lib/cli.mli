@@ -3,7 +3,7 @@
 type command =
   | Discard of { interactive : bool; yolo : bool; paths : string list }
   | Undo of { targets : string list }
-  | List of { anywhere : bool; all : bool }
+  | List of { anywhere : bool }
   | Purge of {
       yes : bool;
       expired_only : bool;

@@ -29,13 +29,7 @@ let expiry ~now ~expires_at =
 let expires_in ~now ~expires_at =
   match expiry ~now ~expires_at with Expired -> "expired" | Remaining r -> r
 
-let status_word : Ledger.status -> string = function
-  | Restorable -> "restorable"
-  | Restored -> "restored"
-  | Expired -> "expired"
-  | Purged -> "purged"
-
-let list ~now ~cwd ~retention ~all ~is_dir (ops : Ledger.op list) =
+let list ~now ~cwd ~retention ~is_dir (ops : Ledger.op list) =
   let ids =
     List.concat_map
       (fun (op : Ledger.op) ->
@@ -54,17 +48,12 @@ let list ~now ~cwd ~retention ~all ~is_dir (ops : Ledger.op list) =
   in
   let item_line (item : Ledger.item) =
     let slash = if is_dir item.dest then "/" else "" in
-    let status = if all then "  " ^ status_word item.status else "" in
-    Printf.sprintf "  %s  %s%s%s" (short item.item_id)
+    Printf.sprintf "  %s  %s%s" (short item.item_id)
       (Paths.display ~cwd item.src)
-      slash status
+      slash
   in
   let shown (op : Ledger.op) =
-    if all then op.items
-    else
-      List.filter
-        (fun (i : Ledger.item) -> i.status = Ledger.Restorable)
-        op.items
+    List.filter (fun (i : Ledger.item) -> i.status = Ledger.Restorable) op.items
   in
   List.concat_map
     (fun op ->
