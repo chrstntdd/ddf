@@ -1,9 +1,5 @@
 open Lib
-
-let id s = Option.get (Ids.of_string s)
-let a = id "7f3a000000000000"
-let b = id "7f3b000000000000"
-let c = id "7f3a9c0000000000"
+module G = QCheck2.Gen
 
 let generate_is_valid_and_distinct () =
   let ids = List.init 50 (fun _ -> Ids.generate ()) in
@@ -17,48 +13,83 @@ let generate_is_valid_and_distinct () =
     "50 generated ids are distinct" 50
     (List.length (List.sort_uniq compare ids))
 
-let of_string_rejects_bad_input () =
-  List.iter
-    (fun s ->
-      Alcotest.(check bool)
-        (Printf.sprintf "%S rejected" s)
-        true
-        (Ids.of_string s = None))
-    [ ""; "7f3a"; "7F3A000000000000"; "7f3a00000000000g"; "7f3a0000000000000" ]
+let is_lower_hex c = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
 
-let short_is_min_four_and_unique () =
-  Alcotest.(check string)
-    "lone id shows 4 chars" "7f3a" (Ids.short ~all:[ a ] a);
-  Alcotest.(check string) "differs at char 4" "7f3a" (Ids.short ~all:[ a; b ] a);
-  Alcotest.(check string)
-    "shares 5 chars with c" "7f3a0"
-    (Ids.short ~all:[ a; b; c ] a);
-  Alcotest.(check string)
-    "c needs 5 chars" "7f3a9"
-    (Ids.short ~all:[ a; b; c ] c)
+let near_ids =
+  G.(
+    let* id = map Ids.to_string Test_support.id_gen in
+    let* i = int_bound 15 in
+    let* c = oneof_list [ '0'; 'f'; 'A'; 'g'; '-' ] in
+    oneof_list
+      [
+        id;
+        String.sub id 0 i ^ String.sub id (i + 1) (15 - i);
+        id ^ String.make 1 c;
+        String.mapi (fun j x -> if j = i then c else x) id;
+      ])
 
-let lookup =
-  Alcotest.testable
-    (fun ppf -> function
-      | Ids.Unique v -> Fmt.pf ppf "Unique %s" (Ids.to_string v)
-      | Ambiguous vs ->
-          Fmt.pf ppf "Ambiguous [%s]"
-            (String.concat "; " (List.map Ids.to_string vs))
-      | Missing -> Fmt.string ppf "Missing")
-    ( = )
+let of_string_accepts_exactly_16_lowercase_hex =
+  Test_support.qcheck "of_string accepts exactly 16 lowercase hex characters"
+    near_ids ~print:(Printf.sprintf "%S") (fun s ->
+      let valid = String.length s = 16 && String.for_all is_lower_hex s in
+      Option.map Ids.to_string (Ids.of_string s)
+      = if valid then Some s else None)
 
-let find_prefix_cases () =
-  let all = [ a; b; c ] in
-  let find = Ids.find_prefix Fun.id all in
-  Alcotest.check lookup "unique" (Ids.Unique b) (find "7f3b");
-  Alcotest.check lookup "ambiguous" (Ids.Ambiguous [ a; c ]) (find "7f3a");
-  Alcotest.check lookup "longer prefix disambiguates" (Ids.Unique c)
-    (find "7f3a9");
-  Alcotest.check lookup "under 4 chars" Ids.Missing (find "7f3");
-  Alcotest.check lookup "no match" Ids.Missing (find "0000");
-  Alcotest.check lookup "non-hex is not an id" Ids.Missing (find "dist");
-  Alcotest.check lookup "duplicates count once" (Ids.Unique b)
-    (Ids.find_prefix Fun.id [ b; b ] "7f3b")
+let ids_with_duplicates =
+  G.(
+    let* ids = list_size (int_range 1 8) Test_support.id_gen in
+    let+ extra = list_size (int_range 0 3) (oneof_list ids) in
+    ids @ extra)
+
+let print_ids ids = String.concat " " (List.map Ids.to_string ids)
+let starts_with prefix id = String.starts_with ~prefix (Ids.to_string id)
+
+let short_is_the_minimal_prefix_that_resolves_back =
+  Test_support.qcheck "short is the minimal prefix that finds the ID again"
+    ids_with_duplicates ~print:print_ids (fun all ->
+      List.for_all
+        (fun id ->
+          let s = Ids.short ~all id in
+          let n = String.length s in
+          let shorter = String.sub s 0 (n - 1) in
+          n >= 4 && starts_with s id
+          && Ids.find_prefix Fun.id all s = Ids.Unique id
+          && (n = 4
+             || List.exists (fun o -> o <> id && starts_with shorter o) all))
+        all)
+
+let find_prefix_model all prefix =
+  if String.length prefix < 4 || not (String.for_all is_lower_hex prefix) then
+    Ids.Missing
+  else
+    match List.sort_uniq compare (List.filter (starts_with prefix) all) with
+    | [] -> Missing
+    | [ id ] -> Unique id
+    | ids -> Ambiguous ids
+
+let find_prefix_matches_the_set_model =
+  let gen =
+    G.(
+      let* all = ids_with_duplicates in
+      let* id = oneof_list all in
+      let* n = int_range 0 16 in
+      let+ prefix =
+        oneof
+          [
+            return (String.sub (Ids.to_string id) 0 n);
+            string_size ~gen:(oneof_list [ '0'; 'a'; 'g'; 'A' ]) (int_range 0 6);
+          ]
+      in
+      (all, prefix))
+  in
+  Test_support.qcheck "find_prefix matches the set of IDs the prefix starts" gen
+    ~print:(fun (all, p) -> Printf.sprintf "%s / %S" (print_ids all) p)
+    (fun (all, prefix) ->
+      let sorted = function
+        | Ids.Ambiguous ids -> Ids.Ambiguous (List.sort compare ids)
+        | other -> other
+      in
+      sorted (Ids.find_prefix Fun.id all prefix) = find_prefix_model all prefix)
 
 let () =
   Alcotest.run "Ids"
@@ -66,8 +97,8 @@ let () =
       ( "ids",
         [
           Alcotest.test_case "generate" `Quick generate_is_valid_and_distinct;
-          Alcotest.test_case "of_string" `Quick of_string_rejects_bad_input;
-          Alcotest.test_case "short" `Quick short_is_min_four_and_unique;
-          Alcotest.test_case "find_prefix" `Quick find_prefix_cases;
+          of_string_accepts_exactly_16_lowercase_hex;
+          short_is_the_minimal_prefix_that_resolves_back;
+          find_prefix_matches_the_set_model;
         ] );
     ]

@@ -45,3 +45,16 @@ val ctx :
 (** A fake context. [env] is the only environment: nothing leaks from the real
     process. [now] defaults to 1_700_000_000. [input] feeds [read_line] one line
     per call, then [None]. [argv] defaults to [["ddf"]]. *)
+
+val id_gen : Lib.Ids.t QCheck2.Gen.t
+(** Valid IDs whose first 8 characters come from a two-letter alphabet, so that
+    generated IDs often share prefixes of 4 or more characters. *)
+
+val qcheck :
+  ?count:int ->
+  string ->
+  'a QCheck2.Gen.t ->
+  ?print:('a -> string) ->
+  ('a -> bool) ->
+  unit Alcotest.test_case
+(** A QCheck property as an Alcotest case. *)

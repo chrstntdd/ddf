@@ -36,6 +36,7 @@
  (allow_empty)
  (depends
   lib
-  (alcotest :with-test)))
+  (alcotest :with-test)
+  (qcheck-alcotest (and :with-test (>= 0.91)))))
 
 ; See the complete stanza docs at https://dune.readthedocs.io/en/stable/dune-files.html#dune-project

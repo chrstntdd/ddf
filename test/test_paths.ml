@@ -3,11 +3,6 @@ open Test_support
 
 let check_s = Alcotest.(check string)
 
-let strip () =
-  check_s "trailing slashes" "a/b" (Paths.strip_trailing_slashes "a/b//");
-  check_s "root stays" "/" (Paths.strip_trailing_slashes "/");
-  check_s "untouched" "a" (Paths.strip_trailing_slashes "a")
-
 let ok = function
   | Ok s -> s
   | Error e -> Alcotest.failf "unexpected error: %s" e
@@ -53,27 +48,59 @@ let resolve_lenient_keeps_missing_components () =
     (ok (Paths.resolve_src ~cwd "file"))
     (Paths.resolve_lenient ~cwd "file")
 
-let is_under () =
-  let t = Alcotest.(check bool) in
-  t "self" true (Paths.is_under ~root:"/a/b" "/a/b");
-  t "child" true (Paths.is_under ~root:"/a/b" "/a/b/c");
-  t "sibling prefix is not under" false (Paths.is_under ~root:"/a/b" "/a/bc");
-  t "parent" false (Paths.is_under ~root:"/a/b" "/a");
-  t "root contains all" true (Paths.is_under ~root:"/" "/x")
+module G = QCheck2.Gen
 
-let display () =
-  check_s "under cwd" "dist/app" (Paths.display ~cwd:"/w/api" "/w/api/dist/app");
-  check_s "cwd itself" "." (Paths.display ~cwd:"/w/api" "/w/api");
-  check_s "outside cwd" "/w/web/dist"
-    (Paths.display ~cwd:"/w/api" "/w/web/dist");
-  check_s "cwd is root" "tmp/x" (Paths.display ~cwd:"/" "/tmp/x")
+let slashy = G.(string_size ~gen:(oneof_list [ '/'; 'a'; 'b' ]) (int_range 0 8))
+
+let strip_removes_only_trailing_slashes =
+  Test_support.qcheck "strip_trailing_slashes removes only trailing slashes"
+    slashy ~print:(Printf.sprintf "%S") (fun s ->
+      let r = Paths.strip_trailing_slashes s in
+      let rest =
+        String.sub s (String.length r) (String.length s - String.length r)
+      in
+      s = "" = (r = "")
+      && String.starts_with ~prefix:r s
+      && String.for_all (( = ) '/') rest
+      && (r = "/" || r = "" || not (String.ends_with ~suffix:"/" r))
+      && Paths.strip_trailing_slashes r = r)
+
+let absolute =
+  G.(
+    map
+      (fun segs -> "/" ^ String.concat "/" segs)
+      (list_size (int_range 0 3) (oneof_list [ "a"; "b"; "ab" ])))
+
+let segments p = List.filter (( <> ) "") (String.split_on_char '/' p)
+
+let rec is_prefix xs ys =
+  match (xs, ys) with
+  | [], _ -> true
+  | x :: xs, y :: ys -> x = y && is_prefix xs ys
+  | _ :: _, [] -> false
+
+let print_pair (a, b) = Printf.sprintf "%s %s" a b
+
+let is_under_compares_whole_components =
+  Test_support.qcheck "is_under means root's components prefix the path's"
+    (G.pair absolute absolute) ~print:print_pair (fun (root, path) ->
+      Paths.is_under ~root path = is_prefix (segments root) (segments path))
+
+let display_is_relative_exactly_under_cwd =
+  Test_support.qcheck "display is cwd-relative under cwd, absolute elsewhere"
+    (G.pair absolute absolute) ~print:print_pair (fun (cwd, path) ->
+      let d = Paths.display ~cwd path in
+      if Paths.is_under ~root:cwd path then
+        d = "." = (path = cwd)
+        && (d = "." || (Filename.is_relative d && Filename.concat cwd d = path))
+      else d = path)
 
 let () =
   Alcotest.run "Paths"
     [
       ( "paths",
         [
-          Alcotest.test_case "strip_trailing_slashes" `Quick strip;
+          strip_removes_only_trailing_slashes;
           Alcotest.test_case "resolve through symlinked parent" `Quick
             resolve_relative_and_symlinked_parent;
           Alcotest.test_case "resolve keeps final symlink" `Quick
@@ -82,7 +109,7 @@ let () =
             resolve_missing_parent;
           Alcotest.test_case "resolve_lenient keeps missing components" `Quick
             resolve_lenient_keeps_missing_components;
-          Alcotest.test_case "is_under" `Quick is_under;
-          Alcotest.test_case "display" `Quick display;
+          is_under_compares_whole_components;
+          display_is_relative_exactly_under_cwd;
         ] );
     ]

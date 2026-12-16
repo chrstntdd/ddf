@@ -77,3 +77,15 @@ let ctx ?(env = []) ?(now = 1_700_000_000.) ?(stdin_tty = false)
       argv;
     },
     io )
+
+let id_gen =
+  let open QCheck2.Gen in
+  let hex = "0123456789abcdef" in
+  let* head = string_size ~gen:(oneof_list [ '0'; 'a' ]) (return 8) in
+  let+ tail =
+    string_size ~gen:(map (String.get hex) (int_bound 15)) (return 8)
+  in
+  Option.get (Lib.Ids.of_string (head ^ tail))
+
+let qcheck ?(count = 300) name gen ?print prop =
+  QCheck_alcotest.to_alcotest (QCheck2.Test.make ~name ~count ?print gen prop)

@@ -6,7 +6,7 @@ let id s = Ids.of_string s |> Option.get
 let ok = function Ok v -> v | Error e -> Alcotest.failf "unexpected: %s" e
 let strings = Alcotest.(list string)
 
-type payload = File of string | Dir of (string * string) list | Link of string
+type payload = File of string | Dir of (string * string) list
 
 let write_event (store : Store.t) (draft : Events.draft) =
   T.mkdir_p store.root;
@@ -25,8 +25,7 @@ let discard ?(store_kind = Store.Env) ?(ts = now -. 60.) ?(argv = "ddf x") ~root
       List.iter
         (fun (name, contents) ->
           T.write_file (Filename.concat dest name) contents)
-        files
-  | Link target -> Unix.symlink target dest);
+        files);
   write_event store
     {
       ts;
@@ -556,38 +555,6 @@ let test_restore_across_two_stores_logs_to_each_item_store () =
         [ Some (item 2) ]
         (restored_items global_root Global))
 
-let test_restoring_a_symlink_restores_the_link_itself () =
-  with_fixture (fun fx ->
-      let src = in_work fx "link" in
-      ignore
-        (discard ~root:fx.root ~op:op_a ~item:(item 1) ~src
-           (Link "does-not-exist"));
-      let r = restore fx [ "link" ] in
-      check_code "exit" Ok r;
-      Alcotest.(check string)
-        "still a link" "does-not-exist" (Unix.readlink src))
-
-let test_restoring_a_directory_moves_its_whole_tree () =
-  with_fixture (fun fx ->
-      let src = in_work fx "tree" in
-      ignore
-        (discard ~root:fx.root ~op:op_a ~item:(item 1) ~src
-           (Dir [ ("a.txt", "a"); ("sub/b.txt", "b") ]));
-      check_code "exit" Ok (restore fx [ "tree/" ]);
-      Alcotest.(check string)
-        "nested" "b"
-        (T.read_file (Filename.concat src "sub/b.txt")))
-
-let test_item_directory_is_removed_after_restore () =
-  with_fixture (fun fx ->
-      ignore
-        (discard ~root:fx.root ~op:op_a ~item:(item 1) ~src:(in_work fx "f.txt")
-           (File "f"));
-      let item_dir = Filename.concat fx.root ("graveyard/" ^ item 1) in
-      Alcotest.(check bool) "present before" true (T.exists item_dir);
-      check_code "exit" Ok (restore fx [ "f.txt" ]);
-      Alcotest.(check bool) "removed after" false (T.exists item_dir))
-
 let test_restore_events_carry_actor_cwd_and_a_fresh_op () =
   with_fixture (fun fx ->
       ignore
@@ -602,6 +569,94 @@ let test_restore_events_carry_actor_cwd_and_a_fresh_op () =
             "own op id" true
             (Ids.to_string e.event.op_id <> op_a)
       | _ -> Alcotest.fail "expected one restored event")
+
+module G = QCheck2.Gen
+
+type node = F of string * int | D of (string * node) list | L of string
+
+let names = [ "a"; "b"; "dist"; "node_modules"; "x y" ]
+
+let distinct_children gen =
+  G.(
+    map
+      (List.sort_uniq (fun (a, _) (b, _) -> compare a b))
+      (list_size (int_range 0 3) (pair (oneof_list names) gen)))
+
+let node_gen =
+  G.(
+    sized_size (int_bound 2)
+    @@ fix (fun self depth ->
+           let leaf =
+             [
+               map2
+                 (fun c p -> F (c, p))
+                 (string_size (int_range 0 20))
+                 (oneof_list [ 0o600; 0o644; 0o755 ]);
+               map
+                 (fun t -> L t)
+                 (oneof_list [ "a"; "../elsewhere"; "/nonexistent" ]);
+             ]
+           in
+           if depth = 0 then oneof (return (D []) :: leaf)
+           else
+             oneof
+               (map (fun c -> D c) (distinct_children (self (depth - 1)))
+               :: leaf)))
+
+let rec build path = function
+  | F (contents, perm) ->
+      T.write_file path contents;
+      Unix.chmod path perm
+  | D children ->
+      T.mkdir_p path;
+      List.iter (fun (n, c) -> build (Filename.concat path n) c) children
+  | L target -> Unix.symlink target path
+
+let rec snapshot path =
+  match (Unix.lstat path).st_kind with
+  | S_LNK -> L (Unix.readlink path)
+  | S_DIR ->
+      D
+        (Sys.readdir path |> Array.to_list |> List.sort compare
+        |> List.map (fun n -> (n, snapshot (Filename.concat path n))))
+  | _ -> F (T.read_file path, (Unix.lstat path).st_perm)
+
+let rec print_node = function
+  | F (c, p) -> Printf.sprintf "F(%S,%o)" c p
+  | L t -> Printf.sprintf "L(%S)" t
+  | D cs ->
+      "D["
+      ^ String.concat "; "
+          (List.map (fun (n, c) -> Printf.sprintf "%S:%s" n (print_node c)) cs)
+      ^ "]"
+
+let tops_gen =
+  G.(
+    map
+      (List.sort_uniq (fun (a, _) (b, _) -> compare a b))
+      (list_size (int_range 1 3) (pair (oneof_list names) node_gen)))
+
+let discard_then_undo_restores_any_tree =
+  Test_support.qcheck ~count:60 "discard then undo restores any tree exactly"
+    tops_gen
+    ~print:(fun tops ->
+      String.concat "\n"
+        (List.map (fun (n, c) -> Printf.sprintf "%S: %s" n (print_node c)) tops))
+    (fun tops ->
+      with_fixture (fun fx ->
+          List.iter (fun (n, c) -> build (in_work fx n) c) tops;
+          let before = snapshot fx.work in
+          let args = List.map fst tops in
+          let discarded =
+            run_with ~env:fx.env ~argv:("ddf" :: args) ~cwd:fx.work ~home:fx.dir
+              (fun ctx ->
+                Cmd_discard.run ctx ~interactive:false ~yolo:false args)
+          in
+          let emptied = snapshot fx.work = D [] in
+          let undone = undo fx in
+          discarded.code = Ok && emptied && undone.code = Ok
+          && snapshot fx.work = before
+          && Sys.readdir (Filename.concat fx.root "graveyard") = [||]))
 
 let () =
   Alcotest.run "Restore"
@@ -658,13 +713,8 @@ let () =
             `Quick test_restoring_an_op_with_no_restorable_items_explains_each;
           Alcotest.test_case "across two stores logs to each item's store"
             `Quick test_restore_across_two_stores_logs_to_each_item_store;
-          Alcotest.test_case "a symlink is restored as the link itself" `Quick
-            test_restoring_a_symlink_restores_the_link_itself;
-          Alcotest.test_case "a directory moves its whole tree" `Quick
-            test_restoring_a_directory_moves_its_whole_tree;
-          Alcotest.test_case "the empty item directory is removed" `Quick
-            test_item_directory_is_removed_after_restore;
           Alcotest.test_case "events carry argv, cwd and a fresh op id" `Quick
             test_restore_events_carry_actor_cwd_and_a_fresh_op;
         ] );
+      ("round trip", [ discard_then_undo_restores_any_tree ]);
     ]

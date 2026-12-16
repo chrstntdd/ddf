@@ -17,4 +17,4 @@
   test_purge
   test_gc)
  (package test)
- (libraries lib test_support alcotest unix))
+ (libraries lib test_support alcotest qcheck-core qcheck-alcotest unix))

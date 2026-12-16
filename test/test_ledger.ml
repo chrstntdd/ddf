@@ -53,11 +53,6 @@ let item_ids items = List.map (fun (i : Ledger.item) -> i.item_id) items
 let statuses items =
   List.map (fun (i : Ledger.item) -> (i.item_id, i.status)) items
 
-let single_status events =
-  match project events with
-  | [ item ] -> item.status
-  | items -> Alcotest.failf "expected one item, got %d" (List.length items)
-
 let ok = function Ok v -> v | Error e -> Alcotest.failf "unexpected: %s" e
 
 let write_events (store : Store.t) drafts =
@@ -79,124 +74,6 @@ let with_stores names f =
   Test_support.with_tmp_dir (fun dir ->
       let stores = List.map (fun n -> store_at (Filename.concat dir n)) names in
       f dir stores)
-
-let project_status_cases =
-  let case name kinds expected =
-    Alcotest.test_case name `Quick (fun () ->
-        let events =
-          discarded ~seq:1 ()
-          :: List.mapi (fun i k -> later ~seq:(i + 2) k) kinds
-        in
-        Alcotest.check status_t name expected (single_status events))
-  in
-  [
-    case "discarded is restorable" [] Restorable;
-    case "restored after discarded is restored" [ Restored ] Restored;
-    case "restore_failed after discarded stays restorable" [ Restore_failed ]
-      Restorable;
-    case "purged after discarded is purged" [ Purged ] Purged;
-    case "observed_expired after discarded is expired" [ Observed_expired ]
-      Expired;
-    case "restore_failed then restored is restored"
-      [ Restore_failed; Restored ]
-      Restored;
-    case "restored then purged is purged" [ Restored; Purged ] Purged;
-    case "gc_ran does not change status" [ Gc_ran ] Restorable;
-    case "discard_failed does not change status" [ Discard_failed ] Restorable;
-  ]
-
-let test_project_fills_item_fields () =
-  let store = store_at "/s" in
-  let events =
-    [
-      discarded ~seq:5 ~ts:1234.5 ~op:7 ~item:9 ~src:"/work/dist"
-        ~dest:"/s/graveyard/9/dist" ~argv:"ddf dist" ();
-    ]
-  in
-  match Ledger.project store events with
-  | [ item ] ->
-      Alcotest.check ids_t "item_id" (id 9) item.item_id;
-      Alcotest.check ids_t "op_id" (id 7) item.op_id;
-      Alcotest.(check string) "src" "/work/dist" item.src;
-      Alcotest.(check string) "dest" "/s/graveyard/9/dist" item.dest;
-      Alcotest.(check (float 0.)) "discarded_at" 1234.5 item.discarded_at;
-      Alcotest.(check string) "argv" "ddf dist" item.argv;
-      Alcotest.(check string) "store root" "/s" item.store.root
-  | _ -> Alcotest.fail "expected one item"
-
-let test_project_status_comes_from_seq_not_list_order () =
-  let events =
-    [ later ~seq:3 Restored; discarded ~seq:1 (); later ~seq:2 Restore_failed ]
-  in
-  Alcotest.check status_t "status" Restored (single_status events)
-
-let test_project_discard_failed_never_yields_an_item () =
-  let events =
-    [
-      {
-        Events.seq = 1;
-        event = draft ~kind:Discard_failed ~item:1 ~src:"/work/a" ();
-      };
-      { seq = 2; event = draft ~kind:Discard_failed ~op:2 ~src:"/work/b" () };
-    ]
-  in
-  Alcotest.(check int) "items" 0 (List.length (project events))
-
-let test_project_gc_ran_never_yields_an_item () =
-  let events = [ { Events.seq = 1; event = draft ~kind:Gc_ran () } ] in
-  Alcotest.(check int) "items" 0 (List.length (project events))
-
-let test_project_ignores_events_for_items_never_discarded () =
-  let events = [ later ~seq:1 Restored; later ~seq:2 Purged ] in
-  Alcotest.(check int) "items" 0 (List.length (project events))
-
-let test_project_tracks_each_item_separately () =
-  let events =
-    [
-      discarded ~seq:1 ~ts:10. ~item:1 ();
-      discarded ~seq:2 ~ts:20. ~item:2 ~src:"/work/b" ~dest:"/g/b" ();
-      later ~seq:3 ~item:1 Restored;
-    ]
-  in
-  Alcotest.(check (list (pair ids_t status_t)))
-    "statuses"
-    [ (id 2, Restorable); (id 1, Restored) ]
-    (statuses (project events))
-
-let test_project_orders_newest_first () =
-  let events =
-    [
-      discarded ~seq:1 ~ts:10. ~item:1 ();
-      discarded ~seq:2 ~ts:30. ~item:2 ();
-      discarded ~seq:3 ~ts:20. ~item:3 ();
-    ]
-  in
-  Alcotest.(check (list ids_t))
-    "order"
-    [ id 2; id 3; id 1 ]
-    (item_ids (project events))
-
-let test_project_breaks_ts_ties_by_seq () =
-  let events =
-    [
-      discarded ~seq:1 ~ts:10. ~item:1 ();
-      discarded ~seq:3 ~ts:10. ~item:3 ();
-      discarded ~seq:2 ~ts:10. ~item:2 ();
-    ]
-  in
-  Alcotest.(check (list ids_t))
-    "higher seq first"
-    [ id 3; id 2; id 1 ]
-    (item_ids (project events))
-
-let test_project_of_no_events_is_empty () =
-  Alcotest.(check int) "items" 0 (List.length (project []))
-
-let test_project_status_does_not_move_discarded_at () =
-  let events = [ discarded ~seq:1 ~ts:10. (); later ~seq:2 ~ts:99. Restored ] in
-  match project events with
-  | [ item ] -> Alcotest.(check (float 0.)) "discarded_at" 10. item.discarded_at
-  | _ -> Alcotest.fail "expected one item"
 
 let expiry_setup dir (store : Store.t) =
   let present = Filename.concat dir "graveyard-present" in
@@ -449,85 +326,6 @@ let item_of ?(store = nowhere) events =
 
 let items_of events = project events
 
-let test_ops_groups_items_by_op () =
-  let items =
-    items_of
-      [
-        discarded ~seq:1 ~ts:10. ~op:1 ~item:1 ~argv:"ddf a b" ();
-        discarded ~seq:2 ~ts:10. ~op:1 ~item:2 ~src:"/work/b" ~dest:"/g/b"
-          ~argv:"ddf a b" ();
-        discarded ~seq:3 ~ts:20. ~op:2 ~item:3 ~src:"/work/c" ~dest:"/g/c"
-          ~argv:"ddf c" ();
-      ]
-  in
-  match Ledger.ops items with
-  | [ newer; older ] ->
-      Alcotest.check ids_t "newest op first" (id 2) newer.op_id;
-      Alcotest.(check string) "argv" "ddf c" newer.argv;
-      Alcotest.(check (list ids_t))
-        "newer items"
-        [ id 3 ]
-        (item_ids newer.items);
-      Alcotest.check ids_t "older op" (id 1) older.op_id;
-      Alcotest.(check string) "older argv" "ddf a b" older.argv;
-      Alcotest.(check (float 0.)) "discarded_at" 10. older.discarded_at;
-      Alcotest.(check (list ids_t))
-        "items in discard order"
-        [ id 1; id 2 ]
-        (item_ids older.items)
-  | ops -> Alcotest.failf "expected 2 ops, got %d" (List.length ops)
-
-let test_ops_orders_interleaved_ops_by_when_they_began () =
-  let items =
-    items_of
-      [
-        discarded ~seq:1 ~ts:10. ~op:1 ~item:1 ();
-        discarded ~seq:2 ~ts:20. ~op:2 ~item:2 ();
-        discarded ~seq:3 ~ts:30. ~op:1 ~item:3 ();
-      ]
-  in
-  Alcotest.(check (list ids_t))
-    "op order"
-    [ id 2; id 1 ]
-    (List.map (fun (o : Ledger.op) -> o.op_id) (Ledger.ops items));
-  match Ledger.ops items with
-  | [ _; op1 ] ->
-      Alcotest.(check (list ids_t))
-        "op 1 holds both items"
-        [ id 1; id 3 ]
-        (item_ids op1.items)
-  | _ -> Alcotest.fail "expected 2 ops"
-
-let test_ops_keeps_items_of_every_status () =
-  let items =
-    items_of
-      [
-        discarded ~seq:1 ~item:1 ();
-        discarded ~seq:2 ~item:2 ~src:"/work/b" ~dest:"/g/b" ();
-        later ~seq:3 ~item:2 Restored;
-      ]
-  in
-  match Ledger.ops items with
-  | [ op ] ->
-      Alcotest.(check (list (pair ids_t status_t)))
-        "statuses"
-        [ (id 1, Restorable); (id 2, Restored) ]
-        (statuses op.items)
-  | _ -> Alcotest.fail "expected one op"
-
-let test_ops_keeps_each_ops_store () =
-  let s1 = store_at "/s1" and s2 = store_at "/s2" in
-  let items =
-    Ledger.project s1 [ discarded ~seq:1 ~ts:10. ~op:1 ~item:1 () ]
-    @ Ledger.project s2 [ discarded ~seq:1 ~ts:20. ~op:2 ~item:2 () ]
-  in
-  Alcotest.(check (list string))
-    "stores" [ "/s2"; "/s1" ]
-    (List.map (fun (o : Ledger.op) -> o.store.root) (Ledger.ops items))
-
-let test_ops_of_no_items_is_empty () =
-  Alcotest.(check int) "ops" 0 (List.length (Ledger.ops []))
-
 let test_in_scope_uses_the_item_src () =
   let item = item_of [ discarded ~seq:1 ~src:"/work/proj/dist" () ] in
   let check name cwd expected =
@@ -540,97 +338,6 @@ let test_in_scope_uses_the_item_src () =
   check "sibling dir sharing a name prefix" "/work/pro" false;
   check "child of the item" "/work/proj/dist/sub" false;
   check "elsewhere" "/other" false
-
-let test_resolve_target_finds_an_item_by_id_prefix () =
-  let items =
-    items_of
-      [
-        discarded ~seq:1 ~op:1 ~item:1 ();
-        discarded ~seq:2 ~ts:2000. ~op:2 ~item:0x9c1e ~src:"/work/b"
-          ~dest:"/g/b" ();
-      ]
-  in
-  match Ledger.resolve_target ~cwd:"/work" items "9c1e" with
-  | Ids.Unique (Item i) -> Alcotest.check ids_t "item" (id 0x9c1e) i.item_id
-  | _ -> Alcotest.fail "expected Unique Item"
-
-let test_resolve_target_finds_an_op_by_id_prefix () =
-  let items =
-    items_of
-      [
-        discarded ~seq:1 ~ts:10. ~op:0x7f3a ~item:1 ();
-        discarded ~seq:2 ~ts:10. ~op:0x7f3a ~item:2 ~src:"/work/b" ~dest:"/g/b"
-          ();
-        discarded ~seq:3 ~ts:20. ~op:3 ~item:3 ~src:"/work/c" ~dest:"/g/c" ();
-      ]
-  in
-  match Ledger.resolve_target ~cwd:"/work" items "7f3a" with
-  | Ids.Unique (Op o) ->
-      Alcotest.check ids_t "op" (id 0x7f3a) o.op_id;
-      Alcotest.(check (list ids_t)) "items" [ id 1; id 2 ] (item_ids o.items)
-  | _ -> Alcotest.fail "expected Unique Op"
-
-let test_resolve_target_accepts_a_full_id () =
-  let full = "0123456789abcdef" in
-  let items =
-    [
-      item_of
-        [
-          {
-            Events.seq = 1;
-            event =
-              {
-                (draft ~item:1 ~src:"/work/a" ~dest:"/g/a" ()) with
-                item_id = Some (hex full);
-              };
-          };
-        ];
-    ]
-  in
-  match Ledger.resolve_target ~cwd:"/work" items full with
-  | Ids.Unique (Item i) -> Alcotest.check ids_t "item" (hex full) i.item_id
-  | _ -> Alcotest.fail "expected Unique Item"
-
-let test_resolve_target_reports_ambiguous_prefixes () =
-  let items =
-    items_of
-      [
-        discarded ~seq:1 ~ts:10. ~op:1 ~item:0xab121 ();
-        discarded ~seq:2 ~ts:20. ~op:2 ~item:0xab122 ~src:"/work/b" ~dest:"/g/b"
-          ();
-      ]
-  in
-  match Ledger.resolve_target ~cwd:"/work" items "ab12" with
-  | Ids.Ambiguous found ->
-      let ids =
-        List.map
-          (function Ledger.Item i -> i.item_id | Ledger.Op o -> o.op_id)
-          found
-      in
-      Alcotest.(check (list ids_t))
-        "candidates"
-        [ id 0xab121; id 0xab122 ]
-        (List.sort compare ids)
-  | _ -> Alcotest.fail "expected Ambiguous"
-
-let test_resolve_target_reports_a_prefix_shared_by_an_op_and_an_item () =
-  let items = items_of [ discarded ~seq:1 ~op:0xcafe1 ~item:0xcafe2 () ] in
-  match Ledger.resolve_target ~cwd:"/work" items "cafe" with
-  | Ids.Ambiguous [ a; b ] ->
-      let is_op = function Ledger.Op _ -> true | Ledger.Item _ -> false in
-      Alcotest.(check (list bool))
-        "one op and one item" [ true; false ]
-        (List.sort (fun x y -> compare y x) [ is_op a; is_op b ])
-  | _ -> Alcotest.fail "expected Ambiguous"
-
-let test_resolve_target_finds_items_of_any_status_by_id () =
-  let items =
-    items_of
-      [ discarded ~seq:1 ~item:0xdead1 (); later ~seq:2 ~item:0xdead1 Purged ]
-  in
-  match Ledger.resolve_target ~cwd:"/work" items "dead" with
-  | Ids.Unique (Item i) -> Alcotest.check status_t "status" Purged i.status
-  | _ -> Alcotest.fail "expected Unique Item"
 
 let path_fixture f =
   Test_support.with_tmp_dir (fun dir ->
@@ -718,154 +425,281 @@ let test_resolve_target_is_missing_without_a_restorable_copy () =
       missing "ab";
       missing "")
 
-let restorable_ops_fixture () =
-  items_of
-    [
-      discarded ~seq:1 ~ts:10. ~op:1 ~item:1 ~src:"/work/a/x" ~dest:"/g/1" ();
-      discarded ~seq:2 ~ts:20. ~op:2 ~item:2 ~src:"/work/b/y" ~dest:"/g/2" ();
-      discarded ~seq:3 ~ts:30. ~op:3 ~item:3 ~src:"/work/a/z" ~dest:"/g/3" ();
-    ]
+module G = QCheck2.Gen
 
-let op_id_of = function Some (o : Ledger.op) -> Some o.op_id | None -> None
+let all_kinds : Events.kind list =
+  [
+    Discarded;
+    Discard_failed;
+    Restored;
+    Restore_failed;
+    Purged;
+    Observed_expired;
+    Gc_ran;
+  ]
 
-let test_next_undo_picks_the_newest_op () =
-  Alcotest.(check (option ids_t))
-    "op"
-    (Some (id 3))
-    (op_id_of
-       (Ledger.next_undo ~cwd:"/" ~anywhere:false (restorable_ops_fixture ())))
+let srcs = [ "/work/a/x"; "/work/a/z"; "/work/b/y"; "/elsewhere/q" ]
+let cwds = [ "/"; "/work"; "/work/a"; "/work/b"; "/elsewhere"; "/nowhere" ]
 
-let test_next_undo_respects_scope () =
-  let items = restorable_ops_fixture () in
-  Alcotest.(check (option ids_t))
-    "cwd /work/b"
-    (Some (id 2))
-    (op_id_of (Ledger.next_undo ~cwd:"/work/b" ~anywhere:false items));
-  Alcotest.(check (option ids_t))
-    "cwd /work/a"
-    (Some (id 3))
-    (op_id_of (Ledger.next_undo ~cwd:"/work/a" ~anywhere:false items));
-  Alcotest.(check (option ids_t))
-    "cwd /elsewhere" None
-    (op_id_of (Ledger.next_undo ~cwd:"/elsewhere" ~anywhere:false items))
+let ids_gen =
+  G.(
+    let* pool = list_size (int_range 2 10) Test_support.id_gen in
+    let pool = List.sort_uniq compare pool in
+    let n_ops = max 1 (List.length pool / 3) in
+    return
+      ( List.filteri (fun i _ -> i < n_ops) pool,
+        List.filteri (fun i _ -> i >= n_ops) pool ))
 
-let test_next_undo_anywhere_drops_the_scope () =
-  let items = restorable_ops_fixture () in
-  Alcotest.(check (option ids_t))
-    "op"
-    (Some (id 3))
-    (op_id_of (Ledger.next_undo ~cwd:"/work/b" ~anywhere:true items));
-  Alcotest.(check (option ids_t))
-    "op from a cwd with nothing under it"
-    (Some (id 3))
-    (op_id_of (Ledger.next_undo ~cwd:"/elsewhere" ~anywhere:true items))
+let item_drafts ~ops item : Events.draft list G.t =
+  G.(
+    let* op_id = oneof_list ops in
+    let* src = oneof_list srcs in
+    let* ts = oneof_list [ 10.; 20.; 30. ] in
+    let* times_discarded = oneof_list_weighted [ (1, 0); (8, 1); (1, 2) ] in
+    let* later = list_size (int_range 0 3) (oneof_list all_kinds) in
+    let event kind : Events.draft =
+      {
+        ts;
+        op_id;
+        item_id = Some item;
+        kind;
+        src = Some src;
+        dest = Some ("/g/" ^ Ids.to_string item);
+        actor = "user";
+        cwd = "/work";
+        argv = "ddf " ^ Ids.to_string op_id;
+        detail = None;
+      }
+    in
+    return
+      (List.init times_discarded (fun _ -> event Discarded)
+      @ List.map event later))
 
-let test_next_undo_skips_ops_with_nothing_restorable () =
-  let items =
-    items_of
-      [
-        discarded ~seq:1 ~ts:10. ~op:1 ~item:1 ~dest:"/g/1" ();
-        discarded ~seq:2 ~ts:20. ~op:2 ~item:2 ~dest:"/g/2" ();
-        discarded ~seq:3 ~ts:30. ~op:3 ~item:3 ~dest:"/g/3" ();
-        discarded ~seq:4 ~ts:40. ~op:4 ~item:4 ~dest:"/g/4" ();
-        later ~seq:5 ~op:2 ~item:2 Restored;
-        later ~seq:6 ~op:3 ~item:3 Purged;
-        later ~seq:7 ~op:4 ~item:4 Observed_expired;
-      ]
+let history_gen ~ops ~items : Events.t list G.t =
+  G.(
+    let* per_item = flatten_list (List.map (item_drafts ~ops) items) in
+    let* op_id = oneof_list ops in
+    let* stray_kinds = list_size (int_range 0 2) (oneof_list all_kinds) in
+    let stray =
+      List.map
+        (fun kind -> { (draft ~kind ()) with op_id; item_id = None })
+        stray_kinds
+    in
+    let drafts = List.concat per_item @ stray in
+    let* seqs = shuffle_list (List.init (List.length drafts) succ) in
+    shuffle_list
+      (List.map2 (fun seq event -> { Events.seq; event }) seqs drafts))
+
+let print_history events =
+  events
+  |> List.sort (fun (a : Events.t) b -> compare a.seq b.seq)
+  |> List.map (fun (e : Events.t) ->
+         Printf.sprintf "%d %s op=%s item=%s ts=%g src=%s" e.seq
+           (Events.kind_to_string e.event.kind)
+           (Ids.to_string e.event.op_id)
+           (Option.fold ~none:"-" ~some:Ids.to_string e.event.item_id)
+           e.event.ts
+           (Option.value e.event.src ~default:"-"))
+  |> String.concat "\n"
+
+let one_store_gen =
+  G.(
+    let* ops, items = ids_gen in
+    history_gen ~ops ~items)
+
+let s1 = store_at "/s1"
+let s2 = store_at "/s2"
+
+let two_store_items_gen =
+  G.(
+    let* ops, items = ids_gen in
+    let* h1 = history_gen ~ops ~items in
+    let+ h2 = history_gen ~ops ~items in
+    (h1, h2))
+
+let merged (h1, h2) =
+  Ledger.project s1 h1 @ Ledger.project s2 h2
+  |> List.stable_sort (fun (a : Ledger.item) b ->
+         Float.compare b.discarded_at a.discarded_at)
+
+let print_two (h1, h2) =
+  "store s1:\n" ^ print_history h1 ^ "\nstore s2:\n" ^ print_history h2
+
+let spec_status : Events.kind -> Ledger.status option = function
+  | Discarded | Restore_failed -> Some Restorable
+  | Restored -> Some Restored
+  | Purged -> Some Purged
+  | Observed_expired -> Some Expired
+  | Discard_failed | Gc_ran -> None
+
+let project_model store (events : Events.t list) =
+  let by_seq = List.sort (fun (a : Events.t) b -> compare a.seq b.seq) events in
+  let of_item id =
+    List.filter (fun (e : Events.t) -> e.event.item_id = Some id) by_seq
   in
-  Alcotest.(check (option ids_t))
-    "op"
-    (Some (id 1))
-    (op_id_of (Ledger.next_undo ~cwd:"/work" ~anywhere:false items))
+  by_seq
+  |> List.filter_map (fun (e : Events.t) ->
+         match e.event with
+         | {
+          kind = Discarded;
+          item_id = Some id;
+          src = Some src;
+          dest = Some dest;
+          _;
+         }
+           when List.find
+                  (fun (d : Events.t) -> d.event.kind = Discarded)
+                  (of_item id)
+                == e ->
+             let latest =
+               List.fold_left
+                 (fun acc (x : Events.t) ->
+                   Option.value (spec_status x.event.kind) ~default:acc)
+                 Ledger.Restorable (of_item id)
+             in
+             Some
+               ( e.seq,
+                 {
+                   Ledger.item_id = id;
+                   op_id = e.event.op_id;
+                   src;
+                   dest;
+                   discarded_at = e.event.ts;
+                   argv = e.event.argv;
+                   status = latest;
+                   store;
+                 } )
+         | _ -> None)
+  |> List.sort (fun (sa, (a : Ledger.item)) (sb, b) ->
+         compare (b.discarded_at, sb) (a.discarded_at, sa))
+  |> List.map snd
 
-let test_next_undo_returns_only_restorable_items () =
-  let items =
-    items_of
-      [
-        discarded ~seq:1 ~ts:10. ~op:1 ~item:1 ~src:"/work/a" ~dest:"/g/1" ();
-        discarded ~seq:2 ~ts:10. ~op:1 ~item:2 ~src:"/work/b" ~dest:"/g/2" ();
-        discarded ~seq:3 ~ts:10. ~op:1 ~item:3 ~src:"/work/c" ~dest:"/g/3" ();
-        later ~seq:4 ~op:1 ~item:1 Restored;
-        later ~seq:5 ~op:1 ~item:3 Observed_expired;
-      ]
-  in
-  match Ledger.next_undo ~cwd:"/work" ~anywhere:false items with
-  | Some op ->
-      Alcotest.(check (list (pair ids_t status_t)))
-        "items"
-        [ (id 2, Restorable) ]
-        (statuses op.items)
-  | None -> Alcotest.fail "expected an op"
+let project_matches_the_model =
+  Test_support.qcheck "project matches the spec model for any history"
+    one_store_gen ~print:print_history (fun events ->
+      Ledger.project s1 events = project_model s1 events)
 
-let test_next_undo_includes_out_of_scope_items_of_the_chosen_op () =
-  let items =
-    items_of
-      [
-        discarded ~seq:1 ~ts:10. ~op:1 ~item:1 ~src:"/work/a/x" ~dest:"/g/1" ();
-        discarded ~seq:2 ~ts:10. ~op:1 ~item:2 ~src:"/work/b/y" ~dest:"/g/2" ();
-      ]
-  in
-  match Ledger.next_undo ~cwd:"/work/a" ~anywhere:false items with
-  | Some op ->
-      Alcotest.(check (list ids_t))
-        "whole op"
-        [ id 1; id 2 ]
-        (item_ids op.items)
-  | None -> Alcotest.fail "expected an op"
+let key (i : Ledger.item) = (i.item_id, i.store.root)
 
-let test_next_undo_walks_the_stack_as_ops_get_restored () =
-  let discards =
-    [
-      discarded ~seq:1 ~ts:10. ~op:1 ~item:1 ~dest:"/g/1" ();
-      discarded ~seq:2 ~ts:20. ~op:2 ~item:2 ~dest:"/g/2" ();
-      discarded ~seq:3 ~ts:30. ~op:3 ~item:3 ~dest:"/g/3" ();
-    ]
-  in
-  let step events expected_op =
-    Alcotest.(check (option ids_t))
-      "next op" expected_op
-      (op_id_of
-         (Ledger.next_undo ~cwd:"/work" ~anywhere:false (project events)))
-  in
-  step discards (Some (id 3));
-  let after_first = discards @ [ later ~seq:4 ~op:9 ~item:3 Restored ] in
-  step after_first (Some (id 2));
-  let after_second = after_first @ [ later ~seq:5 ~op:9 ~item:2 Restored ] in
-  step after_second (Some (id 1));
-  step (after_second @ [ later ~seq:6 ~op:9 ~item:1 Restored ]) None
+let rec non_increasing = function
+  | a :: (b :: _ as rest) -> a >= b && non_increasing rest
+  | _ -> true
 
-let test_next_undo_of_no_items_is_none () =
-  Alcotest.(check (option ids_t))
-    "op" None
-    (op_id_of (Ledger.next_undo ~cwd:"/work" ~anywhere:true []))
+let ops_partition_items_by_op_and_store =
+  Test_support.qcheck "ops partition items by op and store, newest op first"
+    two_store_items_gen ~print:print_two (fun histories ->
+      let items = merged histories in
+      let ops = Ledger.ops items in
+      let op_key (o : Ledger.op) = (o.op_id, o.store.root) in
+      let same_op o (i : Ledger.item) = (i.op_id, i.store.root) = op_key o in
+      List.sort compare
+        (List.map key (List.concat_map (fun (o : Ledger.op) -> o.items) ops))
+      = List.sort compare (List.map key items)
+      && List.length (List.sort_uniq compare (List.map op_key ops))
+         = List.length ops
+      && non_increasing (List.map (fun (o : Ledger.op) -> o.discarded_at) ops)
+      && List.for_all
+           (fun (o : Ledger.op) ->
+             o.items = List.rev (List.filter (same_op o) items)
+             && o.argv = (List.hd o.items).argv
+             && o.discarded_at
+                = List.fold_left min infinity
+                    (List.map (fun (i : Ledger.item) -> i.discarded_at) o.items))
+           ops)
+
+let target_view = function
+  | Ledger.Op o -> (0, o.op_id)
+  | Ledger.Item i -> (1, i.item_id)
+
+let resolve_target_finds_every_id_prefix =
+  let gen =
+    G.(
+      let* events = one_store_gen in
+      let items = Ledger.project s1 events in
+      let ids =
+        List.map (fun (o : Ledger.op) -> o.op_id) (Ledger.ops items)
+        @ item_ids items
+      in
+      let* id = if ids = [] then return (id 1) else oneof_list ids in
+      let+ n = int_range 4 16 in
+      (events, String.sub (Ids.to_string id) 0 n))
+  in
+  Test_support.qcheck "an ID prefix resolves to every op and item it starts" gen
+    ~print:(fun (h, p) -> print_history h ^ "\nprefix " ^ p)
+    (fun (events, prefix) ->
+      let items = Ledger.project s1 events in
+      let targets =
+        List.map (fun o -> Ledger.Op o) (Ledger.ops items)
+        @ List.map (fun i -> Ledger.Item i) items
+      in
+      let expected =
+        List.filter
+          (fun t ->
+            String.starts_with ~prefix (Ids.to_string (snd (target_view t))))
+          targets
+      in
+      match (Ledger.resolve_target ~cwd:"/work" items prefix, expected) with
+      | Ids.Missing, [] -> true
+      | Ids.Unique t, [ e ] -> t = e
+      | Ids.Ambiguous found, _ :: _ :: _ ->
+          List.sort compare (List.map target_view found)
+          = List.sort compare (List.map target_view expected)
+      | _ -> false)
+
+let next_undo_model ~cwd ~anywhere items =
+  Ledger.ops items
+  |> List.find_map (fun (o : Ledger.op) ->
+         let live =
+           List.filter (fun (i : Ledger.item) -> i.status = Restorable) o.items
+         in
+         if List.exists (fun i -> anywhere || Ledger.in_scope ~cwd i) live then
+           Some { o with items = live }
+         else None)
+
+let next_undo_matches_the_model =
+  let gen = G.(triple two_store_items_gen (oneof_list cwds) bool) in
+  Test_support.qcheck
+    "next_undo is the newest op with a restorable item in scope" gen
+    ~print:(fun (h, cwd, anywhere) ->
+      Printf.sprintf "%s\ncwd=%s anywhere=%b" (print_two h) cwd anywhere)
+    (fun (histories, cwd, anywhere) ->
+      let items = merged histories in
+      Ledger.next_undo ~cwd ~anywhere items
+      = next_undo_model ~cwd ~anywhere items)
+
+let undo_walks_the_stack_newest_first =
+  Test_support.qcheck "repeated undo visits each live op once, newest first"
+    two_store_items_gen ~print:print_two (fun histories ->
+      let rec walk fuel items acc =
+        match Ledger.next_undo ~cwd:"/" ~anywhere:true items with
+        | None -> List.rev acc
+        | Some _ when fuel = 0 -> List.rev acc
+        | Some op ->
+            let undone (i : Ledger.item) =
+              List.exists (fun (j : Ledger.item) -> key j = key i) op.items
+            in
+            walk (fuel - 1)
+              (List.map
+                 (fun (i : Ledger.item) ->
+                   if undone i then { i with status = Restored } else i)
+                 items)
+              ((op.op_id, op.store.root) :: acc)
+      in
+      let items = merged histories in
+      let live =
+        Ledger.ops items
+        |> List.filter (fun (o : Ledger.op) ->
+               List.exists
+                 (fun (i : Ledger.item) -> i.status = Restorable)
+                 o.items)
+        |> List.map (fun (o : Ledger.op) -> (o.op_id, o.store.root))
+      in
+      walk (List.length items) items [] = live)
 
 let () =
   Alcotest.run "Ledger"
     [
-      ("project status", project_status_cases);
-      ( "project",
-        [
-          Alcotest.test_case "fills every item field from the discard" `Quick
-            test_project_fills_item_fields;
-          Alcotest.test_case "status follows seq, not list order" `Quick
-            test_project_status_comes_from_seq_not_list_order;
-          Alcotest.test_case "discard_failed never yields an item" `Quick
-            test_project_discard_failed_never_yields_an_item;
-          Alcotest.test_case "gc_ran never yields an item" `Quick
-            test_project_gc_ran_never_yields_an_item;
-          Alcotest.test_case "events for an item never discarded yield nothing"
-            `Quick test_project_ignores_events_for_items_never_discarded;
-          Alcotest.test_case "each item keeps its own status" `Quick
-            test_project_tracks_each_item_separately;
-          Alcotest.test_case "orders newest first" `Quick
-            test_project_orders_newest_first;
-          Alcotest.test_case "breaks ts ties with the higher seq first" `Quick
-            test_project_breaks_ts_ties_by_seq;
-          Alcotest.test_case "no events project to no items" `Quick
-            test_project_of_no_events_is_empty;
-          Alcotest.test_case "later events do not move discarded_at" `Quick
-            test_project_status_does_not_move_discarded_at;
-        ] );
+      ("project", [ project_matches_the_model ]);
       ( "load",
         [
           Alcotest.test_case
@@ -901,19 +735,7 @@ let () =
           Alcotest.test_case "no stores load to no items" `Quick
             test_load_of_no_stores_is_empty;
         ] );
-      ( "ops",
-        [
-          Alcotest.test_case "groups items by op, newest op first" `Quick
-            test_ops_groups_items_by_op;
-          Alcotest.test_case "interleaved ops order by when they began" `Quick
-            test_ops_orders_interleaved_ops_by_when_they_began;
-          Alcotest.test_case "keeps items of every status" `Quick
-            test_ops_keeps_items_of_every_status;
-          Alcotest.test_case "keeps each op's store" `Quick
-            test_ops_keeps_each_ops_store;
-          Alcotest.test_case "no items group to no ops" `Quick
-            test_ops_of_no_items_is_empty;
-        ] );
+      ("ops", [ ops_partition_items_by_op_and_store ]);
       ( "in_scope",
         [
           Alcotest.test_case "tests the item src against cwd" `Quick
@@ -921,19 +743,7 @@ let () =
         ] );
       ( "resolve_target",
         [
-          Alcotest.test_case "finds an item by ID prefix" `Quick
-            test_resolve_target_finds_an_item_by_id_prefix;
-          Alcotest.test_case "finds an op by ID prefix" `Quick
-            test_resolve_target_finds_an_op_by_id_prefix;
-          Alcotest.test_case "accepts a full 16 character ID" `Quick
-            test_resolve_target_accepts_a_full_id;
-          Alcotest.test_case "reports an ambiguous prefix" `Quick
-            test_resolve_target_reports_ambiguous_prefixes;
-          Alcotest.test_case "reports a prefix shared by an op and an item"
-            `Quick
-            test_resolve_target_reports_a_prefix_shared_by_an_op_and_an_item;
-          Alcotest.test_case "finds items of any status by ID" `Quick
-            test_resolve_target_finds_items_of_any_status_by_id;
+          resolve_target_finds_every_id_prefix;
           Alcotest.test_case "prefers an ID over a path" `Quick
             test_resolve_target_prefers_an_id_over_a_path;
           Alcotest.test_case "resolves relative paths and trailing slashes"
@@ -946,22 +756,5 @@ let () =
             test_resolve_target_is_missing_without_a_restorable_copy;
         ] );
       ( "next_undo",
-        [
-          Alcotest.test_case "picks the newest op" `Quick
-            test_next_undo_picks_the_newest_op;
-          Alcotest.test_case "respects the cwd scope" `Quick
-            test_next_undo_respects_scope;
-          Alcotest.test_case "anywhere drops the scope" `Quick
-            test_next_undo_anywhere_drops_the_scope;
-          Alcotest.test_case "skips ops with nothing restorable" `Quick
-            test_next_undo_skips_ops_with_nothing_restorable;
-          Alcotest.test_case "returns only restorable items" `Quick
-            test_next_undo_returns_only_restorable_items;
-          Alcotest.test_case "keeps out-of-scope items of the chosen op" `Quick
-            test_next_undo_includes_out_of_scope_items_of_the_chosen_op;
-          Alcotest.test_case "walks the stack as ops are restored" `Quick
-            test_next_undo_walks_the_stack_as_ops_get_restored;
-          Alcotest.test_case "no items means nothing to undo" `Quick
-            test_next_undo_of_no_items_is_none;
-        ] );
+        [ next_undo_matches_the_model; undo_walks_the_stack_newest_first ] );
     ]
