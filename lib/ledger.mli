@@ -43,9 +43,10 @@ type target = Op of op | Item of item
 val resolve_target : cwd:string -> item list -> string -> target Ids.lookup
 (** First tries the argument as an ID prefix over ops and items of any status.
     An op and an item never share an ID, so a prefix matching both kinds is
-    [Ambiguous]. When no ID matches, resolves the argument with
-    [Paths.resolve_lenient] and returns the newest [Restorable] item whose [src]
-    equals it. *)
+    [Ambiguous]. An argument that contains [/], or is [.] or [..], is never an
+    ID prefix, so [./cafe] names the path [cafe]. When no ID matches, resolves
+    the argument with [Paths.resolve_lenient] and returns the newest
+    [Restorable] item whose [src] equals it. *)
 
 val next_undo : item list -> op option
 (** The newest op with at least one [Restorable] item. The returned op contains

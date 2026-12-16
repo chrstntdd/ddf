@@ -292,6 +292,27 @@ let test_resolve_target_prefers_an_id_over_a_path () =
           Alcotest.check ids_t "id match wins" (id 0xabcd1) i.item_id
       | _ -> Alcotest.fail "expected Unique Item")
 
+let test_resolve_target_treats_an_argument_with_a_slash_as_a_path () =
+  path_fixture (fun dir ->
+      let items =
+        items_of
+          [
+            discarded ~seq:1 ~ts:10. ~op:1 ~item:0xabcd1
+              ~src:(src_in dir "other") ~dest:"/g/1" ();
+            discarded ~seq:2 ~ts:20. ~op:2 ~item:2 ~src:(src_in dir "abcd")
+              ~dest:"/g/2" ();
+          ]
+      in
+      List.iter
+        (fun arg ->
+          match
+            Ledger.resolve_target ~cwd:(Filename.concat dir "proj") items arg
+          with
+          | Ids.Unique (Item i) ->
+              Alcotest.check ids_t ("path match for " ^ arg) (id 2) i.item_id
+          | _ -> Alcotest.fail ("expected the path item for " ^ arg))
+        [ "./abcd"; "abcd/"; "../proj/abcd" ])
+
 let test_resolve_target_resolves_a_relative_path () =
   path_fixture (fun dir ->
       let items =
@@ -640,6 +661,8 @@ let () =
           resolve_target_finds_every_id_prefix;
           Alcotest.test_case "prefers an ID over a path" `Quick
             test_resolve_target_prefers_an_id_over_a_path;
+          Alcotest.test_case "an argument with a slash is only a path" `Quick
+            test_resolve_target_treats_an_argument_with_a_slash_as_a_path;
           Alcotest.test_case "resolves relative paths and trailing slashes"
             `Quick test_resolve_target_resolves_a_relative_path;
           Alcotest.test_case "a path picks the newest restorable copy" `Quick
