@@ -10,10 +10,12 @@ let version = "0.1.0"
 
 let exits =
   [
-    Cmd.Exit.info 0 ~doc:"on success.";
-    Cmd.Exit.info 1 ~doc:"when an item failed.";
-    Cmd.Exit.info 2
-      ~doc:"on a usage error, or when $(b,-y) was required and not given.";
+    Cmd.Exit.info 0 ~doc:"on success, or when there was nothing to do.";
+    Cmd.Exit.info 1
+      ~doc:
+        "when an item failed, or ddf refused: a protected path, or a purge \
+         that was not confirmed.";
+    Cmd.Exit.info 2 ~doc:"on a usage error.";
   ]
 
 let description paragraphs =
@@ -118,7 +120,7 @@ let purge_cmd =
                With targets, it purges only those. Targets resolve as they do \
                for $(b,undo).";
               "On a terminal, ddf asks before it deletes. Without a terminal \
-               it needs $(b,-y), or it exits 2.";
+               it needs $(b,-y), or it exits 1.";
             ]))
     Term.(ret (const purge $ yes $ anywhere_flag $ targets))
 
@@ -165,12 +167,12 @@ let cmd_for argv =
       discard_cmd
   | _ -> group
 
-let parse argv =
+let parse argv : (command, Ctx.Exit_code.t) result =
   match Cmd.eval_value ~argv (cmd_for argv) with
   | Ok (`Ok command) -> Ok command
-  | Ok (`Help | `Version) -> Error 0
-  | Error (`Parse | `Term) -> Error 2
-  | Error `Exn -> Error 1
+  | Ok (`Help | `Version) -> Error `Ok
+  | Error (`Parse | `Term) -> Error `Usage
+  | Error `Exn -> Error `Failed
 
 let dispatch ctx = function
   | Discard { force; paths } -> Cmd_discard.run ctx ~force paths
@@ -180,8 +182,10 @@ let dispatch ctx = function
 
 let main (ctx : Ctx.t) argv =
   if ctx.getenv "DDF_GC" = Some "1" then
-    match Gc.run_expired ctx (Store.resolve ctx) with Ok _ -> 0 | Error _ -> 1
+    match Gc.run_expired ctx (Store.resolve ctx) with
+    | Ok _ -> Ctx.Exit_code.to_int `Ok
+    | Error _ -> Ctx.Exit_code.to_int `Failed
   else
     match parse argv with
     | Ok command -> Ctx.Exit_code.to_int (dispatch ctx command)
-    | Error code -> code
+    | Error code -> Ctx.Exit_code.to_int code

@@ -254,7 +254,7 @@ let summary (ctx : Ctx.t) short (op : Ledger.op) tally =
          (short op.op_id) op.argv
          (Render.ago ~now:(ctx.now ()) op.discarded_at))
 
-let run (ctx : Ctx.t) targets : Ctx.Exit_code.t =
+let run (ctx : Ctx.t) targets : Ctx.Exit_code.outcome =
   let store = Store.resolve ctx in
   let items = Ledger.load ctx store in
   let short = shorten items in
@@ -268,4 +268,4 @@ let run (ctx : Ctx.t) targets : Ctx.Exit_code.t =
         tally.failed || failed)
       unresolved ops
   in
-  if failed then Failed else Ok
+  if failed then `Failed else `Ok

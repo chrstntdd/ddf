@@ -2,10 +2,13 @@
     directly, so tests build a [t] with fake values. *)
 
 module Exit_code : sig
-  type t = Ok | Failed | Usage
+  type t = [ `Ok | `Failed | `Usage ]
 
-  val to_int : t -> int
-  (** [Ok] is 0, [Failed] is 1, [Usage] is 2. *)
+  type outcome = [ `Ok | `Failed ]
+  (** What a command returns. [`Usage] comes only from argument parsing. *)
+
+  val to_int : [< t ] -> int
+  (** [`Ok] is 0, [`Failed] is 1, [`Usage] is 2. *)
 end
 
 type t = {

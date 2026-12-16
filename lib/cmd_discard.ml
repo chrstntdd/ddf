@@ -171,11 +171,8 @@ let discard_one s arg =
 let count_moved outcomes =
   List.length (List.filter (fun o -> o = Moved) outcomes)
 
-let exit_code outcomes : Ctx.Exit_code.t =
-  let any p = List.exists p outcomes in
-  if any (function Refused_by _ -> true | _ -> false) then Usage
-  else if any (function Failed_with _ -> true | _ -> false) then Failed
-  else Ok
+let exit_code outcomes : Ctx.Exit_code.outcome =
+  if List.for_all (( = ) Moved) outcomes then `Ok else `Failed
 
 let log_ids db =
   List.concat_map
@@ -207,12 +204,12 @@ let run_in_store (ctx : Ctx.t) store ~force args db =
      ctx.err (summary ctx store ~short ~moved));
   (outcomes, moved)
 
-let run (ctx : Ctx.t) ~force args : Ctx.Exit_code.t =
+let run (ctx : Ctx.t) ~force args : Ctx.Exit_code.outcome =
   let store = Store.resolve ctx in
   match Store.ensure store with
   | Error report ->
       Report.print ctx report;
-      Failed
+      `Failed
   | Ok () -> (
       match
         Events.with_db store.db (fun db ->
@@ -230,7 +227,7 @@ let run (ctx : Ctx.t) ~force args : Ctx.Exit_code.t =
                         store.db);
                    Indented [ message ];
                  ]);
-          Failed
+          `Failed
       | Ok (outcomes, moved) ->
           if moved > 0 then Gc.maybe_spawn ctx store;
           exit_code outcomes)

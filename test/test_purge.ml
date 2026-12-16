@@ -96,7 +96,7 @@ let two_ops_in_one_store f =
 let without_tty_and_without_yes_nothing_is_deleted () =
   two_ops_in_one_store (fun dir store (d1, d2, d3) ->
       let code, out, err = run ~env:(env_of store) ~cwd:dir [] in
-      check_exit "usage error" Usage code;
+      check_exit "refused" `Failed code;
       Alcotest.check string_list "stdout" [] out;
       Alcotest.check string_list "message"
         [
@@ -116,14 +116,14 @@ let without_tty_and_without_yes_nothing_is_deleted () =
 let nothing_to_purge_needs_no_confirmation () =
   with_env (fun dir store ->
       let code, _, _ = run ~env:(env_of store) ~cwd:dir [] in
-      check_exit "ok on an empty store" Ok code)
+      check_exit "ok on an empty store" `Ok code)
 
 let answering_no_on_a_tty_deletes_nothing () =
   two_ops_in_one_store (fun dir store (d1, d2, d3) ->
       let code, _, err =
         run ~tty:true ~input:[ "n" ] ~env:(env_of store) ~cwd:dir []
       in
-      check_exit "failed" Failed code;
+      check_exit "failed" `Failed code;
       Alcotest.(check bool)
         "question names counts" true
         (List.mem "permanently delete 3 items from 2 ops? [y/N]" err);
@@ -133,7 +133,7 @@ let answering_no_on_a_tty_deletes_nothing () =
 let end_of_input_on_a_tty_deletes_nothing () =
   two_ops_in_one_store (fun dir store (d1, d2, d3) ->
       let code, _, _ = run ~tty:true ~env:(env_of store) ~cwd:dir [] in
-      check_exit "failed" Failed code;
+      check_exit "failed" `Failed code;
       List.iter (check_exists "kept" true) [ d1; d2; d3 ])
 
 let answering_yes_on_a_tty_purges () =
@@ -141,7 +141,7 @@ let answering_yes_on_a_tty_purges () =
       let code, out, err =
         run ~tty:true ~input:[ "y" ] ~env:(env_of store) ~cwd:dir []
       in
-      check_exit "ok" Ok code;
+      check_exit "ok" `Ok code;
       Alcotest.check string_list "stdout" [] out;
       Alcotest.(check bool) "summary" true (List.mem "purged 3 items" err);
       List.iter (check_exists "removed" false) [ d1; d2; d3 ])
@@ -151,7 +151,7 @@ let yes_skips_the_prompt_on_a_tty () =
       let code, _, err =
         run ~tty:true ~yes:true ~env:(env_of store) ~cwd:dir []
       in
-      check_exit "ok" Ok code;
+      check_exit "ok" `Ok code;
       Alcotest.(check bool)
         "no question" false
         (List.exists (fun l -> String.ends_with ~suffix:"[y/N]" l) err);
@@ -176,12 +176,12 @@ let yes_purges_restorable_items_under_cwd_then_anywhere () =
       Ts.mkdir_p restored.dir;
       let env = [ ("XDG_DATA_HOME", Filename.concat dir "xdg") ] in
       let code, _, err = run ~yes:true ~env ~cwd:work [] in
-      check_exit "ok" Ok code;
+      check_exit "ok" `Ok code;
       Alcotest.check string_list "scoped summary" [ "purged 1 item" ] err;
       check_exists "in-scope removed" false here.dir;
       check_exists "elsewhere kept" true far.dir;
       let code, _, err = run ~yes:true ~anywhere:true ~env ~cwd:work [] in
-      check_exit "anywhere ok" Ok code;
+      check_exit "anywhere ok" `Ok code;
       Alcotest.check string_list "anywhere summary" [ "purged 1 item" ] err;
       check_exists "elsewhere removed" false far.dir;
       check_exists "restored item untouched" true restored.dir;
@@ -193,7 +193,7 @@ let an_op_prefix_purges_only_that_operations_items () =
       let code, _, err =
         run ~yes:true ~env:(env_of store) ~cwd:dir [ String.sub ids_a 0 6 ]
       in
-      check_exit "ok" Ok code;
+      check_exit "ok" `Ok code;
       Alcotest.check string_list "summary" [ "purged 2 items" ] err;
       check_exists "first removed" false d1;
       check_exists "second removed" false d2;
@@ -204,7 +204,7 @@ let an_item_prefix_purges_only_that_item () =
       let code, _, err =
         run ~yes:true ~env:(env_of store) ~cwd:dir [ String.sub item_2 0 4 ]
       in
-      check_exit "ok" Ok code;
+      check_exit "ok" `Ok code;
       Alcotest.check string_list "summary" [ "purged 1 item" ] err;
       check_exists "chosen removed" false d2;
       check_exists "sibling kept" true d1;
@@ -215,7 +215,7 @@ let a_path_purges_only_the_item_discarded_from_it () =
       let code, _, _ =
         run ~yes:true ~env:(env_of store) ~cwd:dir [ "three.txt" ]
       in
-      check_exit "ok" Ok code;
+      check_exit "ok" `Ok code;
       check_exists "chosen removed" false d3;
       check_exists "others kept" true d1;
       check_exists "others kept" true d2)
@@ -226,7 +226,7 @@ let overlapping_targets_purge_each_item_once () =
         run ~yes:true ~env:(env_of store) ~cwd:dir
           [ String.sub ids_a 0 6; "one.txt"; String.sub item_1 0 4 ]
       in
-      check_exit "ok" Ok code;
+      check_exit "ok" `Ok code;
       Alcotest.check string_list "summary" [ "purged 2 items" ] err;
       Alcotest.(check int) "logged once each" 2 (List.length (purged_ids store));
       check_exists "removed" false d1;
@@ -240,7 +240,7 @@ let an_ambiguous_target_deletes_nothing () =
       let code, _, err =
         run ~yes:true ~env:(env_of store) ~cwd:dir [ item_1; "abcd" ]
       in
-      check_exit "failed" Failed code;
+      check_exit "failed" `Failed code;
       Alcotest.(check bool)
         "names both candidates" true
         (List.exists
@@ -260,7 +260,7 @@ let an_unknown_target_deletes_nothing () =
           let code, _, err =
             run ~yes:true ~env:(env_of store) ~cwd:dir [ "one.txt"; bad ]
           in
-          check_exit ("failed for " ^ bad) Failed code;
+          check_exit ("failed for " ^ bad) `Failed code;
           Alcotest.(check bool)
             "names the target" true
             (List.exists (fun l -> contains l ("'" ^ bad ^ "'")) err))
@@ -275,13 +275,13 @@ let a_target_that_is_not_restorable_is_unknown () =
       let code, _, _ =
         run ~yes:true ~env:(env_of store) ~cwd:dir [ String.sub item_1 0 4 ]
       in
-      check_exit "failed" Failed code;
+      check_exit "failed" `Failed code;
       check_exists "kept" true p.dir)
 
 let nothing_to_purge_is_a_success () =
   with_env (fun dir store ->
       let code, out, err = run ~yes:true ~env:(env_of store) ~cwd:dir [] in
-      check_exit "ok" Ok code;
+      check_exit "ok" `Ok code;
       Alcotest.check string_list "stdout" [] out;
       Alcotest.check string_list "message"
         [ "nothing to purge under " ^ dir ]
@@ -292,14 +292,14 @@ let nothing_to_purge_does_not_prompt_on_a_tty () =
       let code, _, err =
         run ~tty:true ~anywhere:true ~env:(env_of store) ~cwd:dir []
       in
-      check_exit "ok" Ok code;
+      check_exit "ok" `Ok code;
       Alcotest.check string_list "message" [ "nothing to purge" ] err)
 
 let a_store_that_does_not_exist_has_nothing_to_purge () =
   Ts.with_tmp_dir (fun dir ->
       let env = [ ("DDF_HOME", Filename.concat dir "never-created") ] in
       let code, _, _ = run ~yes:true ~anywhere:true ~env ~cwd:dir [] in
-      check_exit "ok" Ok code;
+      check_exit "ok" `Ok code;
       check_exists "store not created" false
         (Filename.concat dir "never-created"))
 
@@ -316,7 +316,7 @@ let one_failing_item_is_reported_and_the_rest_are_purged () =
       let code, _, err =
         run ~yes:true ~anywhere:true ~env:(env_of store) ~cwd:dir []
       in
-      check_exit "failed" Failed code;
+      check_exit "failed" `Failed code;
       Alcotest.(check bool) "summary" true (List.mem "purged 1 item" err);
       Alcotest.(check bool)
         "names the failing item" true
@@ -330,7 +330,7 @@ let () =
     [
       ( "confirmation",
         [
-          case "no tty and no -y exits 2 and deletes nothing"
+          case "no tty and no -y exits 1 and deletes nothing"
             without_tty_and_without_yes_nothing_is_deleted;
           case "nothing to purge needs no confirmation"
             nothing_to_purge_needs_no_confirmation;

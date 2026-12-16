@@ -4,7 +4,7 @@ let is_dir path =
   | _ -> false
   | exception Unix.Unix_error _ -> false
 
-let run (ctx : Ctx.t) ~anywhere : Ctx.Exit_code.t =
+let run (ctx : Ctx.t) ~anywhere : Ctx.Exit_code.outcome =
   let items = Ledger.load ctx (Store.resolve ctx) in
   let shown =
     if anywhere then items else List.filter (Ledger.in_scope ~cwd:ctx.cwd) items
@@ -19,4 +19,4 @@ let run (ctx : Ctx.t) ~anywhere : Ctx.Exit_code.t =
         (if anywhere then "nothing to restore"
          else Printf.sprintf "nothing to restore under %s" ctx.cwd)
   | _ -> List.iter ctx.out lines);
-  Ok
+  `Ok

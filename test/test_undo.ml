@@ -46,7 +46,11 @@ let events_of_kind store kind =
 
 let kinds store = List.map (fun (e : Events.t) -> e.event.kind) (events store)
 
-type run = { code : Ctx.Exit_code.t; out : string list; err : string list }
+type run = {
+  code : Ctx.Exit_code.outcome;
+  out : string list;
+  err : string list;
+}
 
 let run_with ?(env = []) ?argv ~cwd ~home f =
   let ctx, io = T.ctx ~env ~now ?argv ~cwd ~home () in
@@ -99,7 +103,7 @@ let test_undo_restores_every_item_of_the_newest_op () =
            ~item:(item 3) ~src:(in_work fx "build")
            (Dir [ ("out.js", "js") ]));
       let r = undo fx in
-      check_code "exit" Ok r;
+      check_code "exit" `Ok r;
       Alcotest.(check string) "dist" "d" (T.read_file (in_work fx "dist"));
       Alcotest.(check string)
         "build/out.js" "js"
@@ -135,8 +139,8 @@ let test_second_undo_walks_to_the_previous_op () =
         "old still discarded" false
         (T.exists (in_work fx "old.txt"));
       let second = undo fx in
-      check_code "first" Ok first;
-      check_code "second" Ok second;
+      check_code "first" `Ok first;
+      check_code "second" `Ok second;
       Alcotest.(check string)
         "old restored" "old"
         (T.read_file (in_work fx "old.txt"));
@@ -147,7 +151,7 @@ let test_second_undo_walks_to_the_previous_op () =
         ]
         second.err;
       let third = undo fx in
-      check_code "third" Ok third;
+      check_code "third" `Ok third;
       Alcotest.check strings "third output" [ "nothing to undo" ] third.err)
 
 let test_undo_restores_the_newest_op_outside_cwd () =
@@ -157,7 +161,7 @@ let test_undo_restores_the_newest_op_outside_cwd () =
         (discard ~root:fx.root ~op:op_a ~item:(item 1) ~src:elsewhere (File "e"));
       T.mkdir_p (Filename.dirname elsewhere);
       let r = undo fx in
-      check_code "exit" Ok r;
+      check_code "exit" `Ok r;
       Alcotest.(check string) "restored" "e" (T.read_file elsewhere);
       Alcotest.check strings "path shown absolute"
         [
@@ -169,7 +173,7 @@ let test_undo_restores_the_newest_op_outside_cwd () =
 let test_undo_with_nothing_to_undo_exits_0_with_a_note () =
   with_fixture (fun fx ->
       let r = undo fx in
-      check_code "exit" Ok r;
+      check_code "exit" `Ok r;
       Alcotest.check strings "message" [ "nothing to undo" ] r.err)
 
 let two_ops fx =
@@ -184,7 +188,7 @@ let test_undo_by_op_id_prefix_restores_that_op () =
   with_fixture (fun fx ->
       two_ops fx;
       let r = undo fx ~targets:[ "aaaa" ] in
-      check_code "exit" Ok r;
+      check_code "exit" `Ok r;
       Alcotest.(check bool) "a restored" true (T.exists (in_work fx "a.txt"));
       Alcotest.(check bool) "b untouched" false (T.exists (in_work fx "b.txt"));
       Alcotest.check strings "output"
@@ -195,7 +199,7 @@ let test_undo_by_item_id_prefix_restores_that_item () =
   with_fixture (fun fx ->
       two_ops fx;
       let r = undo fx ~targets:[ "0002" ] in
-      check_code "exit" Ok r;
+      check_code "exit" `Ok r;
       Alcotest.(check bool) "b restored" true (T.exists (in_work fx "b.txt"));
       Alcotest.(check bool) "a untouched" false (T.exists (in_work fx "a.txt")))
 
@@ -209,7 +213,7 @@ let test_restore_by_path_picks_the_newest_of_two_copies () =
         (discard ~root:fx.root ~ts:(now -. 50.) ~op:op_b ~item:(item 2) ~src
            (File "newer"));
       let r = undo fx ~targets:[ "notes.txt" ] in
-      check_code "exit" Ok r;
+      check_code "exit" `Ok r;
       Alcotest.(check string) "newest content" "newer" (T.read_file src);
       Alcotest.check strings "output"
         [
@@ -217,7 +221,7 @@ let test_restore_by_path_picks_the_newest_of_two_copies () =
         ]
         r.err;
       let again = undo fx ~targets:[ "notes.txt" ] in
-      check_code "second exit" Ok again;
+      check_code "second exit" `Ok again;
       Alcotest.(check bool)
         "second copy goes beside" true
         (T.exists (src ^ ".restored-" ^ String.sub (item 1) 0 8)))
@@ -231,7 +235,7 @@ let test_ambiguous_prefix_lists_candidates_and_exits_1 () =
         (discard ~root:fx.root ~ts:(now -. 100.) ~op:op_b
            ~item:"7f3a200000000000" ~src:(in_work fx "two.txt") (File "2"));
       let r = undo fx ~targets:[ "7f3a" ] in
-      check_code "exit" Failed r;
+      check_code "exit" `Failed r;
       Alcotest.check strings "candidates"
         [
           "-- AMBIGUOUS TARGET";
@@ -256,7 +260,7 @@ let test_unknown_target_exits_1 () =
   with_fixture (fun fx ->
       two_ops fx;
       let r = undo fx ~targets:[ "nope" ] in
-      check_code "exit" Failed r;
+      check_code "exit" `Failed r;
       let no_match =
         [
           "-- NOTHING MATCHES";
@@ -269,7 +273,7 @@ let test_unknown_target_exits_1 () =
       in
       Alcotest.check strings "message" no_match r.err;
       let mixed = undo fx ~targets:[ "nope"; "aaaa" ] in
-      check_code "a miss still exits 1" Failed mixed;
+      check_code "a miss still exits 1" `Failed mixed;
       Alcotest.(check bool)
         "the other target is restored" true
         (T.exists (in_work fx "a.txt")))
@@ -283,7 +287,7 @@ let test_conflict_restores_to_a_sibling_and_logs_it () =
            (File "discarded"));
       let r = undo fx ~targets:[ "foo.ts" ] in
       let sibling = src ^ ".restored-7f3a9c1e" in
-      check_code "exit" Ok r;
+      check_code "exit" `Ok r;
       Alcotest.(check string) "original untouched" "current" (T.read_file src);
       Alcotest.(check string) "sibling" "discarded" (T.read_file sibling);
       Alcotest.check strings "output"
@@ -310,7 +314,7 @@ let test_empty_dir_at_the_original_path_is_kept () =
            (Dir [ ("pkg.json", "discarded") ]));
       let r = undo fx ~targets:[ "node_modules" ] in
       let sibling = src ^ ".restored-7f3a9c1e" in
-      check_code "exit" Ok r;
+      check_code "exit" `Ok r;
       Alcotest.(check bool)
         "original still empty" false
         (T.exists (Filename.concat src "pkg.json"));
@@ -331,7 +335,7 @@ let test_failure_keeps_other_items_and_logs_restore_failed () =
         (discard ~root:fx.root ~op:op_a ~item:(item 2)
            ~src:(in_work fx "fine.txt") (File "fine"));
       let r = undo fx in
-      check_code "exit" Failed r;
+      check_code "exit" `Failed r;
       Alcotest.(check string)
         "other item restored" "fine"
         (T.read_file (in_work fx "fine.txt"));
@@ -357,7 +361,7 @@ let test_missing_parents_are_created_and_reported () =
       ignore (discard ~root:fx.root ~op:op_a ~item:(item 1) ~src (File "deep"));
       T.mkdir_p (in_work fx "a");
       let r = undo fx ~targets:[ "0001" ] in
-      check_code "exit" Ok r;
+      check_code "exit" `Ok r;
       Alcotest.(check string) "file back" "deep" (T.read_file src);
       Alcotest.check strings "output"
         [
@@ -382,7 +386,7 @@ let test_restore_by_path_works_when_parents_are_gone () =
       let src = in_work fx "x/y/z.txt" in
       ignore (discard ~root:fx.root ~op:op_a ~item:(item 1) ~src (File "z"));
       let r = undo fx ~targets:[ "x/y/z.txt" ] in
-      check_code "exit" Ok r;
+      check_code "exit" `Ok r;
       Alcotest.(check string) "file back" "z" (T.read_file src);
       Alcotest.check strings "output"
         [
@@ -396,7 +400,7 @@ let test_every_missing_parent_is_listed () =
       let src = in_work fx "x/y/z.txt" in
       ignore (discard ~root:fx.root ~op:op_a ~item:(item 1) ~src (File "z"));
       let r = undo fx ~targets:[ "0001" ] in
-      check_code "exit" Ok r;
+      check_code "exit" `Ok r;
       Alcotest.check strings "output"
         [
           "restored x/y/z.txt (created x, x/y)";
@@ -412,7 +416,7 @@ let test_vanished_item_reports_expired_and_logs_it () =
       in
       Unix.unlink dest;
       let r = undo fx ~targets:[ "0001" ] in
-      check_code "exit" Failed r;
+      check_code "exit" `Failed r;
       Alcotest.check strings "output"
         [
           "-- CANNOT RESTORE";
@@ -439,10 +443,10 @@ let test_already_restored_item_is_reported_and_not_logged_again () =
       ignore
         (discard ~root:fx.root ~op:op_a ~item:(item 1)
            ~src:(in_work fx "once.txt") (File "1"));
-      check_code "first" Ok (undo fx ~targets:[ "0001" ]);
+      check_code "first" `Ok (undo fx ~targets:[ "0001" ]);
       let before = kinds (store_of fx) in
       let r = undo fx ~targets:[ "0001" ] in
-      check_code "exit" Failed r;
+      check_code "exit" `Failed r;
       Alcotest.check strings "output"
         [ "-- CANNOT RESTORE"; ""; "'once.txt' was already restored."; "" ]
         r.err;
@@ -454,7 +458,7 @@ let test_same_item_named_twice_restores_once () =
         (discard ~root:fx.root ~op:op_a ~item:(item 1)
            ~src:(in_work fx "twice.txt") (File "t"));
       let r = undo fx ~targets:[ "0001"; "twice.txt" ] in
-      check_code "exit" Ok r;
+      check_code "exit" `Ok r;
       Alcotest.check strings "output"
         [ "restored twice.txt"; "restored 1 item from op aaaa (ddf x, 1m ago)" ]
         r.err;
@@ -488,7 +492,7 @@ let test_purged_item_is_reported_as_purged () =
           detail = None;
         };
       let r = undo fx ~targets:[ "0001" ] in
-      check_code "exit" Failed r;
+      check_code "exit" `Failed r;
       Alcotest.check strings "output"
         [
           "-- CANNOT RESTORE";
@@ -503,9 +507,9 @@ let test_restoring_an_op_with_no_restorable_items_explains_each () =
       ignore
         (discard ~root:fx.root ~op:op_a ~item:(item 1) ~src:(in_work fx "p.txt")
            (File "p"));
-      check_code "first" Ok (undo fx ~targets:[ "aaaa" ]);
+      check_code "first" `Ok (undo fx ~targets:[ "aaaa" ]);
       let r = undo fx ~targets:[ "aaaa" ] in
-      check_code "exit" Failed r;
+      check_code "exit" `Failed r;
       Alcotest.check strings "output"
         [ "-- CANNOT RESTORE"; ""; "'p.txt' was already restored."; "" ]
         r.err)
@@ -608,7 +612,7 @@ let discard_then_undo_restores_any_tree =
           in
           let emptied = snapshot fx.work = D [] in
           let undone = undo fx in
-          discarded.code = Ok && emptied && undone.code = Ok
+          discarded.code = `Ok && emptied && undone.code = `Ok
           && snapshot fx.work = before
           && Sys.readdir (Filename.concat fx.root "graveyard") = [||]))
 

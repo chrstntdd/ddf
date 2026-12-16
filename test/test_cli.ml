@@ -14,7 +14,7 @@ let show = function
   | Ok (Cli.Purge { yes; anywhere; targets }) ->
       Printf.sprintf "Purge { yes = %b; anywhere = %b; targets = %s }" yes
         anywhere (quoted_list targets)
-  | Error code -> Printf.sprintf "Error %d" code
+  | Error code -> Printf.sprintf "Error %d" (Ctx.Exit_code.to_int code)
 
 let result_t =
   Alcotest.testable (fun ppf r -> Format.pp_print_string ppf (show r)) ( = )
@@ -26,8 +26,8 @@ let lists ?(anywhere = false) () = Ok (Cli.List { anywhere })
 let purges ?(yes = false) ?(anywhere = false) targets =
   Ok (Cli.Purge { yes; anywhere; targets })
 
-let usage_error = Error 2
-let exits_cleanly = Error 0
+let usage_error = Error `Usage
+let exits_cleanly = Error `Ok
 
 let discard_cases =
   [

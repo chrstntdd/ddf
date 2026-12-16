@@ -1,7 +1,8 @@
 module Exit_code = struct
-  type t = Ok | Failed | Usage
+  type t = [ `Ok | `Failed | `Usage ]
+  type outcome = [ `Ok | `Failed ]
 
-  let to_int = function Ok -> 0 | Failed -> 1 | Usage -> 2
+  let to_int : [< t ] -> int = function `Ok -> 0 | `Failed -> 1 | `Usage -> 2
 end
 
 type t = {

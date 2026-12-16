@@ -84,7 +84,7 @@ let test_scoped_output_matches_the_spec_format () =
   with_fixture (fun fx ->
       two_ops fx;
       let code, out, err = list fx in
-      Alcotest.check code_t "exit" Ok code;
+      Alcotest.check code_t "exit" `Ok code;
       Alcotest.check strings "stdout"
         [
           "op 7f3a · 4m ago · expires in 2d 23h · ddf dist build";
@@ -157,7 +157,7 @@ let test_expired_item_disappears_and_is_logged_once () =
       in
       Unix.unlink dest;
       let code, out, err = list fx in
-      Alcotest.check code_t "exit" Ok code;
+      Alcotest.check code_t "exit" `Ok code;
       Alcotest.check strings "stdout" [] out;
       Alcotest.check strings "stderr"
         [ "nothing to restore under " ^ fx.work ]
@@ -171,7 +171,7 @@ let test_expired_item_disappears_and_is_logged_once () =
 let test_nothing_to_list_notes_on_stderr_and_exits_0 () =
   with_fixture (fun fx ->
       let code, out, err = list fx in
-      Alcotest.check code_t "exit" Ok code;
+      Alcotest.check code_t "exit" `Ok code;
       Alcotest.check strings "stdout" [] out;
       Alcotest.check strings "stderr"
         [ "nothing to restore under " ^ fx.work ]

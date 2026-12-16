@@ -78,7 +78,7 @@ The guard and missing paths.
   
       ddf -f .
   
-  [2]
+  [1]
   $ run ddf nope
   -- PATH NOT FOUND
   
@@ -106,7 +106,7 @@ Purge needs -y without a terminal, then deletes for good.
   
   Hint: Pass -y to purge without asking.
   
-  [2]
+  [1]
   $ run ddf purge -y
   purged 2 items
   $ run ddf list --anywhere

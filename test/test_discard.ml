@@ -335,7 +335,7 @@ let guard_refuses c () =
       c.setup w;
       let path = resolved w c in
       let r = run w [ c.arg ] in
-      check_int "exit code" 2 r.code;
+      check_int "exit code" 1 r.code;
       check_bool "path untouched" true (T.exists path);
       check_strings "one report" [ "-- PROTECTED PATH" ] (T.headers r.err);
       check_bool "names the reason" true
@@ -369,7 +369,7 @@ let test_guard_refusal_does_not_stop_the_other_items () =
       T.write_file (w.cwd // "a") "";
       T.mkdir_p (w.cwd // "repo" // ".git");
       let r = run w [ "repo"; "a" ] in
-      check_int "exit code" 2 r.code;
+      check_int "exit code" 1 r.code;
       check_bool "a moved" false (T.exists (w.cwd // "a"));
       check_bool "repo kept" true (T.exists (w.cwd // "repo"));
       check_strings "events"

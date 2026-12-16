@@ -54,10 +54,10 @@ let confirmed (ctx : Ctx.t) ~yes items =
        (plural (List.length items) "item")
        (plural ops "op"))
 
-let purge (ctx : Ctx.t) store ~yes items : Ctx.Exit_code.t =
+let purge (ctx : Ctx.t) store ~yes items : Ctx.Exit_code.outcome =
   if not (confirmed ctx ~yes items) then (
     ctx.err "cancelled, nothing purged";
-    Failed)
+    `Failed)
   else
     let results = Gc.purge_items ctx store items in
     let failures =
@@ -81,7 +81,7 @@ let purge (ctx : Ctx.t) store ~yes items : Ctx.Exit_code.t =
                  Indented [ msg ];
                ]))
       failures;
-    if failures = [] then Ok else Failed
+    if failures = [] then `Ok else `Failed
 
 let confirmation_needed =
   Report.make "CONFIRMATION NEEDED"
@@ -98,17 +98,17 @@ let nothing_to_purge (ctx : Ctx.t) ~anywhere targets =
     (if anywhere || targets <> [] then "nothing to purge"
      else Printf.sprintf "nothing to purge under %s" ctx.cwd)
 
-let run (ctx : Ctx.t) ~yes ~anywhere targets : Ctx.Exit_code.t =
+let run (ctx : Ctx.t) ~yes ~anywhere targets : Ctx.Exit_code.outcome =
   let store = Store.resolve ctx in
   let items = Ledger.load ctx store |> List.filter is_restorable in
   match select ctx ~anywhere items targets with
   | Error reports ->
       List.iter (Report.print ctx) reports;
-      Failed
+      `Failed
   | Ok [] ->
       nothing_to_purge ctx ~anywhere targets;
-      Ok
+      `Ok
   | Ok _ when (not yes) && not ctx.stdin_tty ->
       Report.print ctx confirmation_needed;
-      Usage
+      `Failed
   | Ok selected -> purge ctx store ~yes selected
