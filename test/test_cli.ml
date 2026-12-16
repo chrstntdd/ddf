@@ -153,6 +153,18 @@ let main_case name args expected =
   Alcotest.test_case name `Quick (fun () ->
       Alcotest.(check int) "exit code" expected (exit_code_for args))
 
+let a_leftover_ddf_gc_does_not_swallow_a_discard () =
+  Test_support.with_tmp_dir (fun dir ->
+      let path = Filename.concat dir "b" in
+      Test_support.write_file path "b";
+      let ctx, _ =
+        Test_support.ctx
+          ~env:[ ("DDF_GC", "1"); ("DDF_HOME", Filename.concat dir "s") ]
+          ~cwd:dir ~home:dir ~argv:[ "ddf"; "b" ] ()
+      in
+      Alcotest.(check int) "exit code" 0 (Cli.main ctx [| "ddf"; "b" |]);
+      Alcotest.(check bool) "discarded" false (Test_support.exists path))
+
 module G = QCheck2.Gen
 
 let word_gen =
@@ -230,5 +242,7 @@ let () =
           main_case "main returns 2 for an unknown flag" [ "--bogus" ] 2;
           main_case "main returns 0 for --version" [ "--version" ] 0;
           main_case "main returns 0 for --help" [ "--help=plain" ] 0;
+          Alcotest.test_case "a leftover DDF_GC does not swallow a discard"
+            `Quick a_leftover_ddf_gc_does_not_swallow_a_discard;
         ] );
     ]
