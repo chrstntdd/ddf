@@ -22,7 +22,6 @@ type draft = {
   kind : kind;
   src : string option;
   dest : string option;
-  actor : string;
   cwd : string;
   argv : string;
   detail : string option;

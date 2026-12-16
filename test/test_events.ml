@@ -3,8 +3,7 @@ open Lib
 let id n = Ids.of_string (Printf.sprintf "%016x" n) |> Option.get
 
 let draft ?(ts = 1_700_000_000.) ?(op = 1) ?item ?(kind = Events.Discarded) ?src
-    ?dest ?(actor = "user") ?(cwd = "/work") ?(argv = "ddf x") ?detail () :
-    Events.draft =
+    ?dest ?(cwd = "/work") ?(argv = "ddf x") ?detail () : Events.draft =
   {
     ts;
     op_id = id op;
@@ -12,7 +11,6 @@ let draft ?(ts = 1_700_000_000.) ?(op = 1) ?item ?(kind = Events.Discarded) ?src
     kind;
     src;
     dest;
-    actor;
     cwd;
     argv;
     detail;
@@ -21,12 +19,11 @@ let draft ?(ts = 1_700_000_000.) ?(op = 1) ?item ?(kind = Events.Discarded) ?src
 let show_draft (d : Events.draft) =
   let opt = function None -> "-" | Some s -> s in
   Printf.sprintf
-    "{ts=%h op=%s item=%s kind=%s src=%s dest=%s actor=%s cwd=%s argv=%s \
-     detail=%s}"
-    d.ts (Ids.to_string d.op_id)
+    "{ts=%h op=%s item=%s kind=%s src=%s dest=%s cwd=%s argv=%s detail=%s}" d.ts
+    (Ids.to_string d.op_id)
     (opt (Option.map Ids.to_string d.item_id))
     (Events.kind_to_string d.kind)
-    (opt d.src) (opt d.dest) d.actor d.cwd d.argv (opt d.detail)
+    (opt d.src) (opt d.dest) d.cwd d.argv (opt d.detail)
 
 let draft_t =
   Alcotest.testable
@@ -166,7 +163,6 @@ let test_open_creates_schema () =
           [ "kind"; "TEXT"; "1"; "0" ];
           [ "src"; "TEXT"; "0"; "0" ];
           [ "dest"; "TEXT"; "0"; "0" ];
-          [ "actor"; "TEXT"; "1"; "0" ];
           [ "cwd"; "TEXT"; "1"; "0" ];
           [ "argv"; "TEXT"; "1"; "0" ];
           [ "detail"; "TEXT"; "0"; "0" ];

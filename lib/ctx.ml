@@ -18,9 +18,6 @@ type t = {
   argv : string list;
 }
 
-let actor t =
-  match t.getenv "DDF_ACTOR" with Some "" | None -> "user" | Some a -> a
-
 let command_line t =
   match t.argv with
   | [] -> "ddf"

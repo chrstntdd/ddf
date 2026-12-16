@@ -22,9 +22,6 @@ type t = {
   argv : string list;  (** the full command line, program name first *)
 }
 
-val actor : t -> string
-(** [$DDF_ACTOR], or ["user"] when unset or empty. *)
-
 val command_line : t -> string
 (** [argv] joined with spaces, with the program name shown as [ddf]. *)
 

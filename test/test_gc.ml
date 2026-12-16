@@ -49,7 +49,6 @@ let draft ?(op = 1) ?item ?src ?dest ?detail ~ts kind : Events.draft =
     kind;
     src;
     dest;
-    actor = "user";
     cwd = "/work";
     argv = "ddf x";
     detail;

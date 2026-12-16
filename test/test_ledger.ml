@@ -33,7 +33,6 @@ let draft ?(ts = 1000.) ?(op = 1) ?item ?(kind = Events.Discarded) ?src ?dest
     kind;
     src;
     dest;
-    actor = "user";
     cwd = "/work";
     argv;
     detail = None;
@@ -88,11 +87,7 @@ let expiry_setup dir (store : Store.t) =
 let test_load_appends_observed_expired_once () =
   with_store (fun dir store ->
       expiry_setup dir store;
-      let ctx, io =
-        make_ctx
-          ~env:[ ("DDF_ACTOR", "agent") ]
-          ~argv:[ "ddf"; "list" ] ~now:5000. dir
-      in
+      let ctx, io = make_ctx ~argv:[ "ddf"; "list" ] ~now:5000. dir in
       let first = Ledger.load ctx store in
       Alcotest.(check (list (pair ids_t status_t)))
         "first load"
@@ -115,11 +110,7 @@ let test_load_appends_observed_expired_once () =
 let test_load_expiry_event_carries_the_context () =
   with_store (fun dir store ->
       expiry_setup dir store;
-      let ctx, _ =
-        make_ctx
-          ~env:[ ("DDF_ACTOR", "agent") ]
-          ~argv:[ "ddf"; "list"; "-a" ] ~now:5000. dir
-      in
+      let ctx, _ = make_ctx ~argv:[ "ddf"; "list"; "-a" ] ~now:5000. dir in
       ignore (Ledger.load ctx store);
       let expired =
         read_events store
@@ -130,7 +121,6 @@ let test_load_expiry_event_carries_the_context () =
           Alcotest.check ids_t "op_id is the item's op" (id 2) event.op_id;
           Alcotest.(check (option ids_t)) "item_id" (Some (id 12)) event.item_id;
           Alcotest.(check (float 0.)) "ts is ctx.now" 5000. event.ts;
-          Alcotest.(check string) "actor" "agent" event.actor;
           Alcotest.(check string) "cwd" dir event.cwd;
           Alcotest.(check string) "argv" "ddf list -a" event.argv
       | _ -> Alcotest.fail "expected exactly one Observed_expired")
@@ -402,7 +392,6 @@ let item_drafts ~ops item : Events.draft list G.t =
         kind;
         src = Some src;
         dest = Some ("/g/" ^ Ids.to_string item);
-        actor = "user";
         cwd = "/work";
         argv = "ddf " ^ Ids.to_string op_id;
         detail = None;
@@ -617,9 +606,8 @@ let () =
           Alcotest.test_case
             "appends Observed_expired once, not on a second load" `Quick
             test_load_appends_observed_expired_once;
-          Alcotest.test_case
-            "the expiry event carries ctx actor, cwd, argv, now" `Quick
-            test_load_expiry_event_carries_the_context;
+          Alcotest.test_case "the expiry event carries ctx cwd, argv, now"
+            `Quick test_load_expiry_event_carries_the_context;
           Alcotest.test_case "an expired item stays expired if the file returns"
             `Quick
             test_load_expiry_sticks_across_a_later_load_with_the_file_back;

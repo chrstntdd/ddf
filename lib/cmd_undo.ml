@@ -67,7 +67,6 @@ let log (ctx : Ctx.t) (store : Store.t) ~op_id (item : Ledger.item) kind detail
       kind;
       src = Some item.src;
       dest = Some item.dest;
-      actor = Ctx.actor ctx;
       cwd = ctx.cwd;
       argv = Ctx.command_line ctx;
       detail;

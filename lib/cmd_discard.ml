@@ -19,7 +19,6 @@ let append s ~kind ~item_id ~src ~dest ~detail =
       kind;
       src;
       dest;
-      actor = Ctx.actor s.ctx;
       cwd = s.ctx.cwd;
       argv = Ctx.command_line s.ctx;
       detail;

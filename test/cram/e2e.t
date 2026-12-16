@@ -1,7 +1,7 @@
 Every command against the real binary, in the order a person or an agent uses them.
 
   $ export HOME=$PWD/home XDG_DATA_HOME=$PWD/xdg
-  $ unset DDF_HOME DDF_ACTOR
+  $ unset DDF_HOME
   $ mask() { sed -E -e "s|$PWD|PWD|g" -e 's/expires in [0-9dhm< ]+/expires in T/' | perl -pe 's/\b[0-9a-f]{4,16}\b/ID/g'; }
   $ run() { "$@" > "$HOME/.out" 2>&1; code=$?; mask < "$HOME/.out"; return $code; }
   $ mkdir -p home work/dist/js work/build && cd work

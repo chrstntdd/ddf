@@ -33,7 +33,6 @@ let discard ?(ts = now -. 60.) ?(argv = "ddf x") ~root ~op ~item ~src payload =
       kind = Discarded;
       src = Some src;
       dest = Some dest;
-      actor = "user";
       cwd = Filename.dirname src;
       argv;
       detail = None;
@@ -484,7 +483,6 @@ let test_purged_item_is_reported_as_purged () =
           kind = Purged;
           src = None;
           dest = None;
-          actor = "user";
           cwd = fx.work;
           argv = "ddf purge";
           detail = None;
@@ -512,7 +510,7 @@ let test_restoring_an_op_with_no_restorable_items_explains_each () =
         [ "-- CANNOT RESTORE"; ""; "'p.txt' was already restored."; "" ]
         r.err)
 
-let test_restore_events_carry_actor_cwd_and_a_fresh_op () =
+let test_restore_events_carry_cwd_and_a_fresh_op () =
   with_fixture (fun fx ->
       ignore
         (discard ~root:fx.root ~op:op_a ~item:(item 1) ~src:(in_work fx "f.txt")
@@ -667,7 +665,7 @@ let () =
           Alcotest.test_case "an op with nothing restorable explains each item"
             `Quick test_restoring_an_op_with_no_restorable_items_explains_each;
           Alcotest.test_case "events carry argv, cwd and a fresh op id" `Quick
-            test_restore_events_carry_actor_cwd_and_a_fresh_op;
+            test_restore_events_carry_cwd_and_a_fresh_op;
         ] );
       ("round trip", [ discard_then_undo_restores_any_tree ]);
     ]

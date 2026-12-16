@@ -97,13 +97,11 @@ let test_moves_a_file_and_a_directory_in_one_op () =
         (T.read_file (graveyard_dest w dir // "inner" // "b.txt"));
       check_strings "stdout stays empty" [] r.out)
 
-let test_event_carries_actor_cwd_and_command_line () =
+let test_event_carries_cwd_and_command_line () =
   with_world (fun w ->
       T.write_file (w.cwd // "a.txt") "";
-      let env = [ ("DDF_HOME", w.root); ("DDF_ACTOR", "agent") ] in
-      let _ = run ~env w [ "a.txt" ] in
+      let _ = run w [ "a.txt" ] in
       let e = List.hd (events w) in
-      check_string "actor" "agent" e.actor;
       check_string "cwd" w.cwd e.cwd;
       check_string "argv" "ddf a.txt" e.argv;
       check_opt "dest" (Some (graveyard_dest w e)) e.dest)
@@ -459,8 +457,8 @@ let () =
         [
           case "moves a file and a directory as one op with two items"
             test_moves_a_file_and_a_directory_in_one_op;
-          case "records actor, cwd and command line on the event"
-            test_event_carries_actor_cwd_and_command_line;
+          case "records cwd and command line on the event"
+            test_event_carries_cwd_and_command_line;
           case "makes every moved item restorable in the ledger"
             test_moved_items_are_restorable_in_the_ledger;
           case "keeps the original name under graveyard/<item_id>"

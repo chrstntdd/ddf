@@ -30,7 +30,6 @@ type draft = {
   kind : kind;
   src : string option;
   dest : string option;
-  actor : string;
   cwd : string;
   argv : string;
   detail : string option;
@@ -48,7 +47,6 @@ let schema =
   kind    TEXT    NOT NULL,
   src     TEXT,
   dest    TEXT,
-  actor   TEXT    NOT NULL,
   cwd     TEXT    NOT NULL,
   argv    TEXT    NOT NULL,
   detail  TEXT
@@ -123,8 +121,8 @@ let text = function Some s -> Sqlite3.Data.TEXT s | None -> Sqlite3.Data.NULL
 let append db d =
   try
     with_stmt db
-      "INSERT INTO events (ts, op_id, item_id, kind, src, dest, actor, cwd, \
-       argv, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" (fun stmt ->
+      "INSERT INTO events (ts, op_id, item_id, kind, src, dest, cwd, argv, \
+       detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)" (fun stmt ->
         let values =
           Sqlite3.Data.
             [
@@ -134,7 +132,6 @@ let append db d =
               TEXT (kind_to_string d.kind);
               text d.src;
               text d.dest;
-              TEXT d.actor;
               TEXT d.cwd;
               TEXT d.argv;
               text d.detail;
@@ -155,9 +152,8 @@ let row_to_event stmt =
   let ( let* ) = Option.bind in
   let* op_id = Option.bind (column_text stmt 2) Ids.of_string in
   let* kind = Option.bind (column_text stmt 4) kind_of_string in
-  let* actor = column_text stmt 7 in
-  let* cwd = column_text stmt 8 in
-  let* argv = column_text stmt 9 in
+  let* cwd = column_text stmt 7 in
+  let* argv = column_text stmt 8 in
   Some
     {
       seq = Sqlite3.column_int stmt 0;
@@ -169,10 +165,9 @@ let row_to_event stmt =
           kind;
           src = column_text stmt 5;
           dest = column_text stmt 6;
-          actor;
           cwd;
           argv;
-          detail = column_text stmt 10;
+          detail = column_text stmt 9;
         };
     }
 
@@ -189,8 +184,8 @@ let step_rows db stmt f =
 
 let all db =
   with_stmt db
-    "SELECT seq, ts, op_id, item_id, kind, src, dest, actor, cwd, argv, detail \
-     FROM events ORDER BY seq" (fun stmt ->
+    "SELECT seq, ts, op_id, item_id, kind, src, dest, cwd, argv, detail FROM \
+     events ORDER BY seq" (fun stmt ->
       let acc = ref [] in
       step_rows db stmt (fun stmt ->
           Option.iter (fun e -> acc := e :: !acc) (row_to_event stmt));

@@ -30,7 +30,6 @@ let append fx kind ~op ~item ?src ?dest ?(ts = now) ?(argv = "ddf x") () =
                 kind;
                 src;
                 dest;
-                actor = "user";
                 cwd = fx.work;
                 argv;
                 detail = None;

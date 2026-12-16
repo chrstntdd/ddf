@@ -80,7 +80,6 @@ let expiry_event (ctx : Ctx.t) (item : item) : Events.draft =
     kind = Observed_expired;
     src = Some item.src;
     dest = Some item.dest;
-    actor = Ctx.actor ctx;
     cwd = ctx.cwd;
     argv = Ctx.command_line ctx;
     detail = None;

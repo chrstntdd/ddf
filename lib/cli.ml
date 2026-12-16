@@ -133,8 +133,6 @@ let info =
           ~doc:
             "The store to use. Set it to a writable directory on the same \
              volume as the files you discard.";
-        Cmd.Env.info "DDF_ACTOR"
-          ~doc:"Who ran the command, as recorded in the log. Defaults to user.";
       ]
     ~man:
       ([

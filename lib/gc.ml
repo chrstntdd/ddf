@@ -87,7 +87,6 @@ let purged_event (ctx : Ctx.t) ~op_id ~item_id ~src ~dest ~detail : Events.draft
     kind = Purged;
     src;
     dest = Some dest;
-    actor = Ctx.actor ctx;
     cwd = ctx.cwd;
     argv = Ctx.command_line ctx;
     detail;
@@ -178,7 +177,6 @@ let gc_ran_event (ctx : Ctx.t) ~op_id : Events.draft =
     kind = Gc_ran;
     src = None;
     dest = None;
-    actor = Ctx.actor ctx;
     cwd = ctx.cwd;
     argv = Ctx.command_line ctx;
     detail = None;
