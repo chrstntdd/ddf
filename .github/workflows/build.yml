@@ -2,6 +2,13 @@ name: CI
 
 on: [push]
 
+# actions/checkout runs `git init`, which otherwise prints a hint about
+# the default branch name on every job.
+env:
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
 jobs:
   build:
     runs-on: ubuntu-latest
