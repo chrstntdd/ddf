@@ -24,7 +24,7 @@ A store is one directory that holds a log and a graveyard:
   graveyard/
     <item_id>/<basename>      one discarded item, original name kept
     .purging/<item_id>/       items claimed for deletion
-    .gc.lock                  flock target, one GC at a time
+    .gc.lock                  lockf target, one GC at a time
 ```
 
 ddf uses exactly one store:
@@ -156,7 +156,7 @@ Once every path passes, ddf moves them in order. If a move then fails (another v
 ## GC
 
 - After a discard, if the store has no `gc_ran` event in the last 24 hours, ddf starts a detached copy of itself with `DDF_GC=1` and `DDF_HOME` set to the store root, and returns at once. `DDF_GC` is internal: with it set and no arguments, ddf runs one silent GC pass. With arguments, ddf ignores it, so a `DDF_GC` left in the environment never stops a discard.
-- Only one GC runs per store. It takes an exclusive `flock` on `graveyard/.gc.lock`. A second GC that cannot get the lock exits at once.
+- Only one GC runs per store. It takes an exclusive POSIX record lock (`lockf`) on `graveyard/.gc.lock`. A second GC that cannot get the lock exits at once.
 - For each item older than 3 days (measured from its `discarded` event, never from file timestamps): rename `graveyard/<id>` to `graveyard/.purging/<id>`, append `purged`, then delete the tree.
 - Anything left in `.purging/` after a crash is deleted by the next GC.
 - An orphan is a `graveyard/<id>` directory with no `discarded` event, left by a crash between the rename and the log write. GC expires orphans by the directory's ctime and logs `purged` with `detail` `orphan`.

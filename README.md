@@ -9,7 +9,7 @@
 
 ## Why
 
-I wanted to try out OCaml 5 and with the new stable `eio` library. Also, clearing out `node_modules` and other build artifacts with `rm -rf` takes too long.
+Clearing out `node_modules` and other build artifacts with `rm -rf` takes too long. A `rename` takes the same time at any size, and keeping the history means a wrong discard can be undone.
 
 ## Usage
 
