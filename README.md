@@ -13,7 +13,7 @@ I wanted to try out OCaml 5 and with the new stable `eio` library. Also, clearin
 
 ## Usage
 
-Pass the files and directories to discard. Each one moves into a graveyard with a single `rename`, so a discard takes the same time at any size.
+Pass the files and directories to discard. Each one moves into a graveyard with a single `rename`, so a discard takes the same time at any size. The summary names the operation and the command that undoes it.
 
 <!-- Setup for the examples below. mdx runs it; readers never see it.
 ```sh
@@ -24,7 +24,7 @@ $ rm -rf demo demo-store && mkdir -p demo/node_modules/pkg demo/dist
 <!-- $MDX dir=demo,set-DDF_HOME=../demo-store -->
 ```sh
 $ ddf node_modules dist
-discarded 2 items (op ...
+discarded 2 items ...
 ```
 
 `ddf undo` restores the newest discard. Run it again to step further back.
@@ -42,7 +42,7 @@ restored 2 items from op ...
 <!-- $MDX dir=demo -->
 ```sh
 $ ddf dist
-discarded 1 item (op ...
+discarded 1 item ...
 $ ddf list
 op ...
 ...
@@ -62,7 +62,7 @@ Free the space now instead of waiting 3 days. `ddf purge` deletes what `ddf list
 <!-- $MDX dir=demo -->
 ```sh
 $ ddf node_modules
-discarded 1 item (op ...
+discarded 1 item ...
 $ ddf purge -y
 purged 1 item
 ```

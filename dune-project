@@ -1,5 +1,7 @@
 (lang dune 3.15)
 
+(using mdx 0.4)
+
 (name ddf)
 
 (generate_opam_files true)
@@ -37,6 +39,7 @@
  (depends
   lib
   (alcotest :with-test)
-  (qcheck-alcotest (and :with-test (>= 0.91)))))
+  (qcheck-alcotest (and :with-test (>= 0.91)))
+  (mdx (and :with-test (>= 2.3)))))
 
 ; See the complete stanza docs at https://dune.readthedocs.io/en/stable/dune-files.html#dune-project
