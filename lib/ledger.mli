@@ -25,22 +25,39 @@ val project : Events.t list -> item list
     event. [Discard_failed] never creates an item. Newest first by
     [discarded_at], ties broken by [seq]. *)
 
-val load : Ctx.t -> Store.t -> item list
-(** Reads the store and projects it, newest first. For each [Restorable] item
-    whose [dest] no longer exists (checked with [lstat]), appends one
-    [Observed_expired] event and returns the item as [Expired]. A store that
-    cannot be opened gives no items and one note through [ctx.err]. A store
-    whose database file does not exist yet gives no items silently. *)
+type view
+(** Every item of one store, of any status. Commands read items out of a view
+    only through a [scope], so none acts on the whole store by accident. *)
+
+type scope =
+  | Under of string  (** items whose [src] is this directory or inside it *)
+  | Everywhere
+
+val load : Ctx.t -> Store.t -> view
+(** Reads the store and projects it. For each [Restorable] item whose [dest] no
+    longer exists (checked with [lstat]), appends one [Observed_expired] event
+    and keeps the item as [Expired]. A store that cannot be opened gives an
+    empty view and one note through [ctx.err]. A store whose database file does
+    not exist yet gives an empty view silently. *)
+
+val of_events : Events.t list -> view
+(** [project], as a view. Pure. *)
+
+val restorable : scope -> view -> item list
+(** The [Restorable] items in [scope], newest first. *)
+
+val find : view -> Ids.t -> item option
+(** The item with this exact ID, of any status. *)
 
 val ops : item list -> op list
 (** Groups items by [op_id]. Newest op first. *)
 
-val in_scope : cwd:string -> item -> bool
-(** [Paths.is_under ~root:cwd item.src]. *)
+val short : view -> Ids.t -> string
+(** [Ids.short] over every op and item ID in the view. *)
 
 type target = Op of op | Item of item
 
-val resolve_target : cwd:string -> item list -> string -> target Ids.lookup
+val resolve_target : cwd:string -> view -> string -> target Ids.lookup
 (** First tries the argument as an ID prefix over ops and items of any status.
     An op and an item never share an ID, so a prefix matching both kinds is
     [Ambiguous]. An argument that contains [/], or is [.] or [..], is never an
@@ -48,6 +65,6 @@ val resolve_target : cwd:string -> item list -> string -> target Ids.lookup
     the argument with [Paths.resolve_lenient] and returns the newest
     [Restorable] item whose [src] equals it. *)
 
-val next_undo : item list -> op option
-(** The newest op with at least one [Restorable] item. The returned op contains
-    only its [Restorable] items. *)
+val next_undo : scope -> view -> op option
+(** The newest op with a [Restorable] item in [scope]. The returned op contains
+    all its [Restorable] items, in scope or not. *)

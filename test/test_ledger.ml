@@ -46,11 +46,17 @@ let later ~seq ?(ts = 2000.) ?(op = 1) ?(item = 1) kind : Events.t =
   { seq; event = draft ~ts ~op ~item ~kind () }
 
 let project events = Ledger.project events
+
+let statuses_of view ids =
+  List.map
+    (fun id ->
+      match Ledger.find view id with
+      | Some (i : Ledger.item) -> (id, i.status)
+      | None -> Alcotest.failf "no item %s" (Ids.to_string id))
+    ids
+
+let restorable_count view = List.length (Ledger.restorable Everywhere view)
 let item_ids items = List.map (fun (i : Ledger.item) -> i.item_id) items
-
-let statuses items =
-  List.map (fun (i : Ledger.item) -> (i.item_id, i.status)) items
-
 let ok = function Ok v -> v | Error e -> Alcotest.failf "unexpected: %s" e
 
 let write_events (store : Store.t) drafts =
@@ -92,7 +98,7 @@ let test_load_appends_observed_expired_once () =
       Alcotest.(check (list (pair ids_t status_t)))
         "first load"
         [ (id 12, Expired); (id 11, Restorable) ]
-        (statuses first);
+        (statuses_of first [ id 12; id 11 ]);
       let after_first = read_events store in
       Alcotest.(check int)
         "one Observed_expired" 1
@@ -101,7 +107,7 @@ let test_load_appends_observed_expired_once () =
       Alcotest.(check (list (pair ids_t status_t)))
         "second load"
         [ (id 12, Expired); (id 11, Restorable) ]
-        (statuses second);
+        (statuses_of second [ id 12; id 11 ]);
       Alcotest.(check int)
         "log unchanged by the second load" (List.length after_first)
         (List.length (read_events store));
@@ -134,7 +140,7 @@ let test_load_expiry_sticks_across_a_later_load_with_the_file_back () =
       Alcotest.(check (list (pair ids_t status_t)))
         "stays expired"
         [ (id 12, Expired); (id 11, Restorable) ]
-        (statuses (Ledger.load ctx store)))
+        (statuses_of (Ledger.load ctx store) [ id 12; id 11 ]))
 
 let test_load_leaves_non_restorable_items_alone () =
   with_store (fun dir store ->
@@ -150,7 +156,7 @@ let test_load_leaves_non_restorable_items_alone () =
       Alcotest.(check (list (pair ids_t status_t)))
         "statuses"
         [ (id 2, Purged); (id 1, Restored) ]
-        (List.sort compare (statuses items) |> List.rev);
+        (statuses_of items [ id 2; id 1 ]);
       Alcotest.(check int)
         "no Observed_expired" 0
         (count_kind Observed_expired (read_events store)))
@@ -164,7 +170,7 @@ let test_load_treats_a_dangling_symlink_as_present () =
       Alcotest.(check (list (pair ids_t status_t)))
         "restorable"
         [ (id 1, Restorable) ]
-        (statuses (Ledger.load ctx store));
+        (statuses_of (Ledger.load ctx store) [ id 1 ]);
       Alcotest.(check int)
         "no Observed_expired" 0
         (count_kind Observed_expired (read_events store)))
@@ -179,7 +185,7 @@ let test_load_expires_when_a_dest_parent_is_a_file () =
       Alcotest.(check (list (pair ids_t status_t)))
         "expired"
         [ (id 1, Expired) ]
-        (statuses (Ledger.load ctx store)))
+        (statuses_of (Ledger.load ctx store) [ id 1 ]))
 
 let test_load_keeps_an_item_restorable_when_its_dest_cannot_be_checked () =
   with_store (fun dir store ->
@@ -196,7 +202,7 @@ let test_load_keeps_an_item_restorable_when_its_dest_cannot_be_checked () =
           Alcotest.(check (list (pair ids_t status_t)))
             "restorable"
             [ (id 1, Restorable) ]
-            (statuses (Ledger.load ctx store));
+            (statuses_of (Ledger.load ctx store) [ id 1 ]);
           Alcotest.(check int)
             "no Observed_expired" 0
             (count_kind Observed_expired (read_events store))))
@@ -204,7 +210,7 @@ let test_load_keeps_an_item_restorable_when_its_dest_cannot_be_checked () =
 let test_load_skips_a_missing_db_silently_and_does_not_create_it () =
   with_store ~name:"absent" (fun dir store ->
       let ctx, io = make_ctx ~now:5000. dir in
-      Alcotest.(check int) "items" 0 (List.length (Ledger.load ctx store));
+      Alcotest.(check int) "items" 0 (restorable_count (Ledger.load ctx store));
       Alcotest.(check (list string)) "no notes" [] (Test_support.lines io.err);
       Alcotest.(check bool)
         "db not created" false
@@ -217,7 +223,7 @@ let test_load_does_not_create_a_db_in_an_existing_empty_store () =
   with_store ~name:"empty" (fun dir store ->
       Test_support.mkdir_p store.root;
       let ctx, io = make_ctx ~now:5000. dir in
-      Alcotest.(check int) "items" 0 (List.length (Ledger.load ctx store));
+      Alcotest.(check int) "items" 0 (restorable_count (Ledger.load ctx store));
       Alcotest.(check (list string)) "no notes" [] (Test_support.lines io.err);
       Alcotest.(check bool)
         "db not created" false
@@ -227,7 +233,9 @@ let test_load_notes_an_unreadable_store_once () =
   with_store ~name:"broken" (fun dir broken ->
       Test_support.mkdir_p broken.db;
       let ctx, io = make_ctx ~now:5000. dir in
-      Alcotest.(check int) "no items" 0 (List.length (Ledger.load ctx broken));
+      Alcotest.(check int)
+        "no items" 0
+        (restorable_count (Ledger.load ctx broken));
       let err = Test_support.lines io.err in
       Alcotest.(check (list string))
         "one report" [ "-- UNREADABLE STORE" ] (Test_support.headers err);
@@ -239,7 +247,7 @@ let test_load_notes_a_corrupt_db_once_and_leaves_it_untouched () =
   with_store ~name:"corrupt" (fun dir store ->
       Test_support.write_file store.db "not a database\n";
       let ctx, io = make_ctx ~now:5000. dir in
-      Alcotest.(check int) "items" 0 (List.length (Ledger.load ctx store));
+      Alcotest.(check int) "items" 0 (restorable_count (Ledger.load ctx store));
       Alcotest.(check int)
         "one report" 1
         (List.length Test_support.(headers (lines io.err)));
@@ -247,17 +255,17 @@ let test_load_notes_a_corrupt_db_once_and_leaves_it_untouched () =
         "file untouched" "not a database\n"
         (Test_support.read_file store.db))
 
-let item_of events =
-  match Ledger.project events with
-  | [ i ] -> i
-  | _ -> Alcotest.fail "expected one item"
+let items_of events = Ledger.of_events events
 
-let items_of events = project events
-
-let test_in_scope_uses_the_item_src () =
-  let item = item_of [ discarded ~seq:1 ~src:"/work/proj/dist" () ] in
-  let check name cwd expected =
-    Alcotest.(check bool) name expected (Ledger.in_scope ~cwd item)
+let test_restorable_scope_tests_the_item_src () =
+  let view =
+    Ledger.of_events [ discarded ~seq:1 ~src:"/work/proj/dist" ~dest:"/g" () ]
+  in
+  let check name dir expected =
+    Alcotest.(check int)
+      name
+      (if expected then 1 else 0)
+      (List.length (Ledger.restorable (Under dir) view))
   in
   check "parent dir" "/work/proj" true;
   check "src itself" "/work/proj/dist" true;
@@ -265,7 +273,10 @@ let test_in_scope_uses_the_item_src () =
   check "root" "/" true;
   check "sibling dir sharing a name prefix" "/work/pro" false;
   check "child of the item" "/work/proj/dist/sub" false;
-  check "elsewhere" "/other" false
+  check "elsewhere" "/other" false;
+  Alcotest.(check int)
+    "everywhere" 1
+    (List.length (Ledger.restorable Everywhere view))
 
 let path_fixture f =
   Test_support.with_tmp_dir (fun dir ->
@@ -556,6 +567,7 @@ let resolve_target_finds_every_id_prefix =
     ~print:(fun (h, p) -> print_history h ^ "\nprefix " ^ p)
     (fun (events, prefix) ->
       let items = Ledger.project events in
+      let view = Ledger.of_events events in
       let targets =
         List.map (fun o -> Ledger.Op o) (Ledger.ops items)
         @ List.map (fun i -> Ledger.Item i) items
@@ -566,7 +578,7 @@ let resolve_target_finds_every_id_prefix =
             String.starts_with ~prefix (Ids.to_string (snd (target_view t))))
           targets
       in
-      match (Ledger.resolve_target ~cwd:"/work" items prefix, expected) with
+      match (Ledger.resolve_target ~cwd:"/work" view prefix, expected) with
       | Ids.Missing, [] -> true
       | Ids.Unique t, [ e ] -> t = e
       | Ids.Ambiguous found, _ :: _ :: _ ->
@@ -574,38 +586,67 @@ let resolve_target_finds_every_id_prefix =
           = List.sort compare (List.map target_view expected)
       | _ -> false)
 
-let next_undo_model items =
+let cwds = [ "/"; "/work"; "/work/a"; "/work/b"; "/elsewhere"; "/nowhere" ]
+
+let next_undo_model scope items =
+  let in_scope (i : Ledger.item) =
+    match scope with
+    | Ledger.Everywhere -> true
+    | Under dir -> Paths.is_under ~root:dir i.src
+  in
   Ledger.ops items
   |> List.find_map (fun (o : Ledger.op) ->
-         match
+         let live =
            List.filter (fun (i : Ledger.item) -> i.status = Restorable) o.items
-         with
-         | [] -> None
-         | live -> Some { o with items = live })
+         in
+         if List.exists in_scope live then Some { o with items = live }
+         else None)
+
+let scope_gen =
+  G.(
+    oneof
+      [
+        return Ledger.Everywhere;
+        map (fun dir -> Ledger.Under dir) (oneof_list cwds);
+      ])
+
+let print_scope = function
+  | Ledger.Everywhere -> "Everywhere"
+  | Under dir -> "Under " ^ dir
 
 let next_undo_matches_the_model =
-  Test_support.qcheck "next_undo is the newest op with a restorable item"
-    one_store_gen ~print:print_history (fun events ->
-      let items = project events in
-      Ledger.next_undo items = next_undo_model items)
+  Test_support.qcheck
+    "next_undo is the newest op with a restorable item in scope"
+    G.(pair one_store_gen scope_gen)
+    ~print:(fun (h, scope) -> print_history h ^ "\n" ^ print_scope scope)
+    (fun (events, scope) ->
+      Ledger.next_undo scope (Ledger.of_events events)
+      = next_undo_model scope (project events))
+
+let restored_event ~seq (i : Ledger.item) : Events.t =
+  {
+    seq;
+    event =
+      {
+        (draft ~kind:Restored ()) with
+        op_id = i.op_id;
+        item_id = Some i.item_id;
+      };
+  }
 
 let undo_walks_the_stack_newest_first =
   Test_support.qcheck "repeated undo visits each live op once, newest first"
     one_store_gen ~print:print_history (fun events ->
-      let rec walk fuel items acc =
-        match Ledger.next_undo items with
+      let rec walk fuel events acc =
+        match Ledger.next_undo Everywhere (Ledger.of_events events) with
         | None -> List.rev acc
         | Some _ when fuel = 0 -> List.rev acc
         | Some op ->
-            let undone (i : Ledger.item) =
-              List.exists (fun (j : Ledger.item) -> key j = key i) op.items
+            let next = 1 + List.length events in
+            let restored =
+              List.mapi (fun k i -> restored_event ~seq:(next + k) i) op.items
             in
-            walk (fuel - 1)
-              (List.map
-                 (fun (i : Ledger.item) ->
-                   if undone i then { i with status = Restored } else i)
-                 items)
-              (op.op_id :: acc)
+            walk (fuel - 1) (events @ restored) (op.op_id :: acc)
       in
       let items = project events in
       let live =
@@ -616,7 +657,7 @@ let undo_walks_the_stack_newest_first =
                  o.items)
         |> List.map (fun (o : Ledger.op) -> o.op_id)
       in
-      walk (List.length items) items [] = live)
+      walk (List.length items) events [] = live)
 
 let () =
   Alcotest.run "Ledger"
@@ -651,10 +692,10 @@ let () =
             `Quick test_load_notes_a_corrupt_db_once_and_leaves_it_untouched;
         ] );
       ("ops", [ ops_partition_items_by_op_and_store ]);
-      ( "in_scope",
+      ( "restorable",
         [
-          Alcotest.test_case "tests the item src against cwd" `Quick
-            test_in_scope_uses_the_item_src;
+          Alcotest.test_case "a scope tests the item src" `Quick
+            test_restorable_scope_tests_the_item_src;
         ] );
       ( "resolve_target",
         [

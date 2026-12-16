@@ -10,10 +10,12 @@ val list :
   now:float ->
   cwd:string ->
   retention:float ->
+  short:(Ids.t -> string) ->
   is_dir:(string -> bool) ->
   Ledger.op list ->
   string list
-(** The lines of [ddf list], in the format of the spec. Short IDs are computed
-    over every op and item ID in the input. [is_dir] is called with an item's
-    [dest] to decide the trailing [/]. Only [Restorable] items appear, and ops
-    with none are dropped. *)
+(** The lines of [ddf list], in the format of the spec. [short] shows an ID;
+    pass [Ledger.short] so a shown prefix is unique among every ID a target can
+    match. [is_dir] is called with an item's [dest] to decide the trailing [/].
+    Every item of every op appears; the caller picks them with
+    [Ledger.restorable]. *)

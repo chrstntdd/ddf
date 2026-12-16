@@ -29,14 +29,7 @@ let expiry ~now ~expires_at =
 let expires_in ~now ~expires_at =
   match expiry ~now ~expires_at with Expired -> "expired" | Remaining r -> r
 
-let list ~now ~cwd ~retention ~is_dir (ops : Ledger.op list) =
-  let ids =
-    List.concat_map
-      (fun (op : Ledger.op) ->
-        op.op_id :: List.map (fun (i : Ledger.item) -> i.item_id) op.items)
-      ops
-  in
-  let short id = Ids.short ~all:ids id in
+let list ~now ~cwd ~retention ~short ~is_dir (ops : Ledger.op list) =
   let header (op : Ledger.op) =
     let expiry =
       match expiry ~now ~expires_at:(op.discarded_at +. retention) with
@@ -52,12 +45,6 @@ let list ~now ~cwd ~retention ~is_dir (ops : Ledger.op list) =
       (Paths.display ~cwd item.src)
       slash
   in
-  let shown (op : Ledger.op) =
-    List.filter (fun (i : Ledger.item) -> i.status = Ledger.Restorable) op.items
-  in
   List.concat_map
-    (fun op ->
-      match shown op with
-      | [] -> []
-      | items -> header op :: List.map item_line items)
+    (fun (op : Ledger.op) -> header op :: List.map item_line op.items)
     ops

@@ -180,22 +180,16 @@ let items_of_target : Ledger.target -> Ledger.item list = function
   | Op op -> restorable_or_all op.items
   | Item item -> [ item ]
 
-let shorten items =
-  let all =
-    List.concat_map (fun (i : Ledger.item) -> [ i.op_id; i.item_id ]) items
-  in
-  fun id -> Ids.short ~all id
-
 let describe_candidate ctx short : Ledger.target -> string = function
   | Op op -> Printf.sprintf "%s  op (%s)" (short op.op_id) op.argv
   | Item item ->
       Printf.sprintf "%s  %s" (short item.item_id) (show ctx item.src)
 
-let resolve (ctx : Ctx.t) items arg =
-  match Ledger.resolve_target ~cwd:ctx.cwd items arg with
+let resolve (ctx : Ctx.t) view arg =
+  match Ledger.resolve_target ~cwd:ctx.cwd view arg with
   | Ids.Unique target -> Some (items_of_target target)
   | Ids.Ambiguous candidates ->
-      let short = shorten items in
+      let short = Ledger.short view in
       Report.print ctx
         (Report.ambiguous arg
            (List.map (describe_candidate ctx short) candidates));
@@ -233,16 +227,16 @@ let by_op (items : Ledger.item list) : Ledger.op list =
       })
     op_ids
 
-let selected_ops (ctx : Ctx.t) items targets =
+let selected_ops (ctx : Ctx.t) view targets =
   match targets with
   | [] -> (
-      match Ledger.next_undo items with
+      match Ledger.next_undo Everywhere view with
       | Some op -> ([ op ], false)
       | None ->
           ctx.err "nothing to undo";
           ([], false))
   | _ ->
-      let picked = List.map (resolve ctx items) targets in
+      let picked = List.map (resolve ctx view) targets in
       ( by_op (dedupe (List.concat_map (Option.value ~default:[]) picked)),
         List.mem None picked )
 
@@ -256,10 +250,10 @@ let summary (ctx : Ctx.t) short (op : Ledger.op) tally =
 
 let run (ctx : Ctx.t) targets : Ctx.Exit_code.outcome =
   let store = Store.resolve ctx in
-  let items = Ledger.load ctx store in
-  let short = shorten items in
+  let view = Ledger.load ctx store in
+  let short = Ledger.short view in
   let op_id = Ids.generate () in
-  let ops, unresolved = selected_ops ctx items targets in
+  let ops, unresolved = selected_ops ctx view targets in
   let failed =
     List.fold_left
       (fun failed op ->

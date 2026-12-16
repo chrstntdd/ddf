@@ -286,9 +286,9 @@ let purged_item_has_purged_status_in_the_ledger () =
       ignore (plant ~ts:now0 store 1);
       let ctx = ctx_for ~now:after_retention dir store in
       ignore (Gc.run_expired ctx store);
-      match Ledger.load ctx store with
-      | [ item ] -> check_bool "purged" true (item.status = Purged)
-      | l -> Alcotest.failf "expected one item, got %d" (List.length l))
+      match Ledger.find (Ledger.load ctx store) (id 1) with
+      | Some item -> check_bool "purged" true (item.status = Purged)
+      | None -> Alcotest.fail "expected the item")
 
 let leftover_purging_tree_is_deleted_by_the_next_pass () =
   with_store (fun dir store ->

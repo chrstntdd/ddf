@@ -183,7 +183,7 @@ let gc_ran_event (ctx : Ctx.t) ~op_id : Events.draft =
   }
 
 let is_due (ctx : Ctx.t) (item : Ledger.item) =
-  item.status = Restorable && ctx.now () -. item.discarded_at >= retention
+  ctx.now () -. item.discarded_at >= retention
 
 let gc_pass ctx (store : Store.t) db =
   let op_id = Ids.generate () in
@@ -195,6 +195,7 @@ let gc_pass ctx (store : Store.t) db =
     | Error msg -> failures := Printf.sprintf "%s: %s" label msg :: !failures
   in
   Ledger.load ctx store
+  |> Ledger.restorable Everywhere
   |> List.filter (is_due ctx)
   |> List.iter (fun (item : Ledger.item) ->
          record item.dest (purge_in ctx db store ~op_id item));

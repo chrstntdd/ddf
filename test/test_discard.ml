@@ -111,12 +111,9 @@ let test_moved_items_are_restorable_in_the_ledger () =
       T.write_file (w.cwd // "a.txt") "";
       T.write_file (w.cwd // "b.txt") "";
       let r = run w [ "a.txt"; "b.txt" ] in
-      let items = Ledger.load r.ctx (Store.of_root Store.Env w.root) in
-      check_int "two items" 2 (List.length items);
-      List.iter
-        (fun (i : Ledger.item) ->
-          check_bool "restorable" true (i.status = Ledger.Restorable))
-        items)
+      let view = Ledger.load r.ctx (Store.of_root Store.Env w.root) in
+      check_int "two restorable items" 2
+        (List.length (Ledger.restorable Everywhere view)))
 
 let test_graveyard_keeps_the_original_name_under_the_item_id () =
   with_world (fun w ->
@@ -263,8 +260,9 @@ let test_partial_failure_keeps_moved_items_and_exits_1 () =
 let test_a_failed_item_never_becomes_restorable () =
   with_world (fun w ->
       let r = run w [ "nope" ] in
-      let items = Ledger.load r.ctx (Store.of_root Store.Env w.root) in
-      check_int "no items" 0 (List.length items))
+      let view = Ledger.load r.ctx (Store.of_root Store.Env w.root) in
+      check_int "no restorable items" 0
+        (List.length (Ledger.restorable Everywhere view)))
 
 type guard_case = {
   name : string;

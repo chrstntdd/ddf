@@ -5,13 +5,12 @@ let is_dir path =
   | exception Unix.Unix_error _ -> false
 
 let run (ctx : Ctx.t) ~anywhere : Ctx.Exit_code.outcome =
-  let items = Ledger.load ctx (Store.resolve ctx) in
-  let shown =
-    if anywhere then items else List.filter (Ledger.in_scope ~cwd:ctx.cwd) items
-  in
+  let scope : Ledger.scope = if anywhere then Everywhere else Under ctx.cwd in
+  let view = Ledger.load ctx (Store.resolve ctx) in
   let lines =
-    Render.list ~now:(ctx.now ()) ~cwd:ctx.cwd ~retention:Gc.retention ~is_dir
-      (Ledger.ops shown)
+    Render.list ~now:(ctx.now ()) ~cwd:ctx.cwd ~retention:Gc.retention
+      ~short:(Ledger.short view) ~is_dir
+      (Ledger.ops (Ledger.restorable scope view))
   in
   (match lines with
   | [] ->

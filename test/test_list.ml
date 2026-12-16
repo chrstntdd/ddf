@@ -147,6 +147,25 @@ let test_default_view_hides_non_restorable_items () =
         [ "op 5555 · 5m ago · expires in 2d 23h · ddf a b"; "  a1a1  live.txt" ]
         out)
 
+let test_short_ids_stay_unique_among_hidden_items () =
+  with_fixture (fun fx ->
+      let in_work name = Filename.concat fx.work name in
+      ignore
+        (discard fx ~ts:(now -. 300.) ~argv:"ddf a b" ~op:"5555000000000000"
+           ~item:"ab12c00000000000" ~src:(in_work "live.txt") File);
+      let restored =
+        discard fx ~ts:(now -. 300.) ~argv:"ddf a b" ~op:"5555000000000000"
+          ~item:"ab12d00000000000" ~src:(in_work "back.txt") File
+      in
+      append fx Restored ~op:"6666000000000000" ~item:"ab12d00000000000"
+        ~src:(in_work "back.txt") ~dest:restored ();
+      let _, out, _ = list fx in
+      Alcotest.check strings "stdout"
+        [
+          "op 5555 · 5m ago · expires in 2d 23h · ddf a b"; "  ab12c  live.txt";
+        ]
+        out)
+
 let test_expired_item_disappears_and_is_logged_once () =
   with_fixture (fun fx ->
       let dest =
@@ -190,6 +209,8 @@ let () =
             test_files_have_no_trailing_slash;
           Alcotest.test_case "scope hides outside items and anywhere shows them"
             `Quick test_scope_hides_items_outside_cwd_and_anywhere_shows_them;
+          Alcotest.test_case "short ids stay unique among hidden items" `Quick
+            test_short_ids_stay_unique_among_hidden_items;
           Alcotest.test_case "default view hides non restorable items" `Quick
             test_default_view_hides_non_restorable_items;
           Alcotest.test_case "an expired item disappears and is logged once"

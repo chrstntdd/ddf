@@ -11,9 +11,9 @@ let describe_candidate ~cwd : Ledger.target -> string = function
         (Ids.to_string item.item_id)
         (Paths.display ~cwd item.src)
 
-let items_of_target : Ledger.target -> Ledger.item list = function
-  | Op op -> op.items
-  | Item item -> [ item ]
+let restorable_items : Ledger.target -> Ledger.item list = function
+  | Op op -> List.filter is_restorable op.items
+  | Item item -> List.filter is_restorable [ item ]
 
 let dedupe items =
   let seen = Hashtbl.create 16 in
@@ -25,15 +25,22 @@ let dedupe items =
       fresh)
     items
 
-let select (ctx : Ctx.t) ~anywhere items targets =
+let select (ctx : Ctx.t) ~anywhere view targets =
   match targets with
-  | [] when anywhere -> Ok items
-  | [] -> Ok (List.filter (Ledger.in_scope ~cwd:ctx.cwd) items)
+  | [] ->
+      Ok
+        (Ledger.restorable
+           (if anywhere then Everywhere else Under ctx.cwd)
+           view)
   | _ ->
       let resolve (picked, errors) arg =
-        match Ledger.resolve_target ~cwd:ctx.cwd items arg with
-        | Unique target -> (picked @ items_of_target target, errors)
-        | Missing -> (picked, errors @ [ Report.no_match arg ])
+        let missing = (picked, errors @ [ Report.no_match arg ]) in
+        match Ledger.resolve_target ~cwd:ctx.cwd view arg with
+        | Unique target -> (
+            match restorable_items target with
+            | [] -> missing
+            | items -> (picked @ items, errors))
+        | Missing -> missing
         | Ambiguous candidates ->
             ( picked,
               errors
@@ -94,20 +101,19 @@ let confirmation_needed ~anywhere targets =
         Indented [ Command.to_shell (Purge { yes = true; anywhere; targets }) ];
       ]
 
-let nothing_to_purge (ctx : Ctx.t) ~anywhere targets =
+let nothing_to_purge (ctx : Ctx.t) ~anywhere =
   ctx.err
-    (if anywhere || targets <> [] then "nothing to purge"
+    (if anywhere then "nothing to purge"
      else Printf.sprintf "nothing to purge under %s" ctx.cwd)
 
 let run (ctx : Ctx.t) ~yes ~anywhere targets : Ctx.Exit_code.outcome =
   let store = Store.resolve ctx in
-  let items = Ledger.load ctx store |> List.filter is_restorable in
-  match select ctx ~anywhere items targets with
+  match select ctx ~anywhere (Ledger.load ctx store) targets with
   | Error reports ->
       List.iter (Report.print ctx) reports;
       `Failed
   | Ok [] ->
-      nothing_to_purge ctx ~anywhere targets;
+      nothing_to_purge ctx ~anywhere;
       `Ok
   | Ok _ when (not yes) && not ctx.stdin_tty ->
       Report.print ctx (confirmation_needed ~anywhere targets);

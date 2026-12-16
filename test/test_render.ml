@@ -30,8 +30,15 @@ let op ?(ago = minute) ~id:op_id ~argv items =
   in
   { Ledger.op_id = id op_id; argv; discarded_at; items = List.map item items }
 
-let render ?(is_dir = fun _ -> false) ops =
-  Render.list ~now ~cwd ~retention ~is_dir ops
+let render ?(hidden = []) ?(is_dir = fun _ -> false) ops =
+  let ids =
+    List.map id hidden
+    @ List.concat_map
+        (fun (o : Ledger.op) ->
+          o.op_id :: List.map (fun (i : Ledger.item) -> i.item_id) o.items)
+        ops
+  in
+  Render.list ~now ~cwd ~retention ~short:(Ids.short ~all:ids) ~is_dir ops
 
 let check_lines expected actual =
   Alcotest.(check (list string)) "lines" expected actual
@@ -204,41 +211,11 @@ let grows_short_ids_when_op_ids_share_a_prefix () =
 
 let grows_short_ids_for_a_prefix_shared_with_a_hidden_item () =
   let o =
-    op ~id:"7f3a" ~argv:"ddf a b"
-      [
-        (restorable, "ab12c", "/work/proj/a");
-        (Ledger.Restored, "ab12d", "/work/proj/b");
-      ]
+    op ~id:"7f3a" ~argv:"ddf a" [ (restorable, "ab12c", "/work/proj/a") ]
   in
   check_lines
-    [ "op 7f3a · 1m ago · expires in 2d 23h · ddf a b"; "  ab12c  a" ]
-    (render [ o ])
-
-let mixed_status_op () =
-  op ~ago:hour ~id:"7f3a" ~argv:"ddf a b c d"
-    [
-      (restorable, "1001", "/work/proj/a");
-      (Ledger.Restored, "2002", "/work/proj/b");
-      (Ledger.Expired, "3003", "/work/proj/c");
-      (Ledger.Purged, "4004", "/work/proj/d");
-    ]
-
-let lists_only_restorable_items_by_default () =
-  check_lines
-    [ "op 7f3a · 1h ago · expires in 2d 23h · ddf a b c d"; "  1001  a" ]
-    (render [ mixed_status_op () ])
-
-let drops_an_op_whose_items_are_all_restored () =
-  let restored =
-    op ~id:"7f3a" ~argv:"ddf a" [ (Ledger.Restored, "1001", "/work/proj/a") ]
-  in
-  let live =
-    op ~ago:(2. *. minute) ~id:"2e88" ~argv:"ddf b"
-      [ (restorable, "2002", "/work/proj/b") ]
-  in
-  check_lines
-    [ "op 2e88 · 2m ago · expires in 2d 23h · ddf b"; "  2002  b" ]
-    (render [ restored; live ])
+    [ "op 7f3a · 1m ago · expires in 2d 23h · ddf a"; "  ab12c  a" ]
+    (render ~hidden:[ "ab12d" ] [ o ])
 
 let says_expired_in_the_header_past_retention () =
   let o =
@@ -278,10 +255,6 @@ let () =
           Alcotest.test_case
             "grows short ids for a prefix shared with a hidden item" `Quick
             grows_short_ids_for_a_prefix_shared_with_a_hidden_item;
-          Alcotest.test_case "lists only restorable items by default" `Quick
-            lists_only_restorable_items_by_default;
-          Alcotest.test_case "drops an op whose items are all restored" `Quick
-            drops_an_op_whose_items_are_all_restored;
           Alcotest.test_case "says expired in the header past retention" `Quick
             says_expired_in_the_header_past_retention;
           Alcotest.test_case "renders no lines for no ops" `Quick

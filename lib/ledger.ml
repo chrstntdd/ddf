@@ -104,7 +104,10 @@ let check_restorable ctx (store : Store.t) db (item : item) =
     { item with status = Expired })
   else item
 
-let load (ctx : Ctx.t) (store : Store.t) =
+type view = item list
+type scope = Under of string | Everywhere
+
+let load (ctx : Ctx.t) (store : Store.t) : view =
   if not (Sys.file_exists store.db) then []
   else
     let read db =
@@ -153,7 +156,22 @@ let ops items =
   |> List.stable_sort (fun (a : op) (b : op) ->
          Float.compare b.discarded_at a.discarded_at)
 
-let in_scope ~cwd (item : item) = Paths.is_under ~root:cwd item.src
+let of_events events : view = project events
+
+let in_scope scope (item : item) =
+  match scope with
+  | Everywhere -> true
+  | Under dir -> Paths.is_under ~root:dir item.src
+
+let restorable scope view =
+  List.filter (fun (i : item) -> i.status = Restorable && in_scope scope i) view
+
+let find view id = List.find_opt (fun (i : item) -> i.item_id = id) view
+
+let short view =
+  let all = List.concat_map (fun (i : item) -> [ i.op_id; i.item_id ]) view in
+  fun id -> Ids.short ~all id
+
 let target_id = function Op o -> o.op_id | Item i -> i.item_id
 
 let resolve_path ~cwd items arg =
@@ -176,11 +194,11 @@ let resolve_target ~cwd items arg =
   | Ids.Missing -> resolve_path ~cwd items arg
   | found -> found
 
-let next_undo items =
-  let restorable (i : item) = i.status = Restorable in
+let next_undo scope view =
+  let live (i : item) = i.status = Restorable in
   List.find_map
     (fun (o : op) ->
-      match List.filter restorable o.items with
-      | [] -> None
-      | live -> Some { o with items = live })
-    (ops items)
+      if List.exists (fun i -> live i && in_scope scope i) o.items then
+        Some { o with items = List.filter live o.items }
+      else None)
+    (ops view)
