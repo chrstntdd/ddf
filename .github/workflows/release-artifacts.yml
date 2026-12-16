@@ -11,29 +11,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # arm specific build
           - os: macos-latest
             arch: arm64
           - os: ubuntu-latest
             arch: amd64
-    env:
-      OCAML_VERSION: "5.1.1"
     runs-on: ${{ matrix.os }}
     steps:
       - name: 🆕 Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: 🐫 Set up OCaml@${{ env.OCAML_VERSION }}
+      - name: 🐫 Set up OCaml
+        id: ocaml
         uses: ./.github/actions/setup-ocaml
-        with:
-          ocaml-compiler: ${{ env.OCAML_VERSION }}
 
       - name: 🏜️ Build CLI bin with dune
         run: opam exec -- dune build --profile release bin
 
       - name: 📤 Upload CLI bin
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: ddf-${{ env.OCAML_VERSION }}-${{ matrix.os }}-${{ matrix.arch }}
+          name: ddf-${{ steps.ocaml.outputs.ocaml-compiler }}-${{ matrix.os }}-${{ matrix.arch }}
           path: ./_build/default/bin/main.exe
           if-no-files-found: error

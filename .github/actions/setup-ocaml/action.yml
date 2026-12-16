@@ -7,10 +7,18 @@ description: >-
 inputs:
   ocaml-compiler:
     description: OCaml compiler version
-    required: true
+    default: "5.5.2"
   with-test:
     description: Also install test dependencies
     default: "false"
+  extra-packages:
+    description: Extra opam packages to install into the switch
+    default: ""
+
+outputs:
+  ocaml-compiler:
+    description: The compiler version the switch was set up with
+    value: ${{ inputs.ocaml-compiler }}
 
 runs:
   using: composite
@@ -24,15 +32,15 @@ runs:
 
     - name: Restore opam switch
       id: cache
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: |
           ~/.opam
           ~/.opam-bin
           _opam
-        key: opam-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.image }}-${{ inputs.ocaml-compiler }}-test-${{ inputs.with-test }}-${{ steps.key.outputs.month }}-${{ hashFiles('*.opam') }}
+        key: opam-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.image }}-${{ inputs.ocaml-compiler }}-test-${{ inputs.with-test }}-extra-${{ inputs.extra-packages }}-${{ steps.key.outputs.month }}-${{ hashFiles('*.opam') }}
         restore-keys: |
-          opam-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.image }}-${{ inputs.ocaml-compiler }}-test-${{ inputs.with-test }}-${{ steps.key.outputs.month }}-
+          opam-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.image }}-${{ inputs.ocaml-compiler }}-test-${{ inputs.with-test }}-extra-${{ inputs.extra-packages }}-${{ steps.key.outputs.month }}-
 
     # An exact hit holds the switch with every dep, so only opam itself is
     # missing; setup-ocaml would spend ~1 min on apt packages and a repo fetch.
@@ -54,6 +62,6 @@ runs:
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        opam install . --deps-only ${{ inputs.with-test == 'true' && '--with-test' || '' }}
+        opam install . --deps-only ${{ inputs.with-test == 'true' && '--with-test' || '' }} ${{ inputs.extra-packages }}
         mkdir -p ~/.opam-bin
         cp "$(command -v opam)" ~/.opam-bin/opam
