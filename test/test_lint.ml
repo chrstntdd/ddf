@@ -101,6 +101,92 @@ let docs_name_only_known_env_vars () =
     "the spec names only variables in Env" []
     (unknown_env_names ~known:(names Lib.Env.all) "../docs/undo-stack.md")
 
+type flag = {
+  command : string;
+  short : string option;
+  long : string;
+  doc : string;
+}
+
+let help_command = Str.regexp {|^  \$ \(ddf.*\) --help=plain$|}
+let section = Str.regexp {|^  \([A-Z][A-Z ]*\)$|}
+let flag_line = Str.regexp {|^         \(-\([a-z]\), \)?--\([a-z-]+\)|}
+let doc_line = Str.regexp {|^             \(.*\)$|}
+
+(* help.t is the help the binary prints: cram fails until it matches. *)
+let flags_in_help lines =
+  let finish = function
+    | Some (f, doc) -> [ { f with doc = String.concat " " (List.rev doc) } ]
+    | None -> []
+  in
+  let rec go ~command ~in_options pending acc = function
+    | [] -> List.rev (finish pending @ acc)
+    | line :: rest -> (
+        let continue = go ~command ~in_options in
+        if Str.string_match help_command line 0 then
+          go ~command:(Str.matched_group 1 line) ~in_options:false None
+            (finish pending @ acc)
+            rest
+        else if Str.string_match section line 0 then
+          let header = Str.matched_group 1 line in
+          go ~command
+            ~in_options:(String.ends_with ~suffix:"OPTIONS" header)
+            None
+            (finish pending @ acc)
+            rest
+        else if in_options && Str.string_match flag_line line 0 then
+          let short =
+            match Str.matched_group 2 line with
+            | s -> Some s
+            | exception Not_found -> None
+          in
+          let flag =
+            { command; short; long = Str.matched_group 3 line; doc = "" }
+          in
+          continue (Some (flag, [])) (finish pending @ acc) rest
+        else
+          match pending with
+          | Some (f, doc) when Str.string_match doc_line line 0 ->
+              continue (Some (f, Str.matched_group 1 line :: doc)) acc rest
+          | _ -> continue None (finish pending @ acc) rest)
+  in
+  go ~command:"" ~in_options:false None [] lines
+
+let disagreements key value flags =
+  let keys = List.sort_uniq compare (List.filter_map key flags) in
+  List.concat_map
+    (fun k ->
+      let variants =
+        List.filter (fun f -> key f = Some k) flags
+        |> List.map (fun f -> (value f, f.command))
+      in
+      match List.sort_uniq compare (List.map fst variants) with
+      | [] | [ _ ] -> []
+      | _ ->
+          List.map
+            (fun (v, command) -> Printf.sprintf "%s: %s in %s" k v command)
+            variants)
+    keys
+
+let help_flags () =
+  In_channel.with_open_bin "cram/help.t" In_channel.input_lines |> flags_in_help
+
+let each_flag_means_one_thing () =
+  let flags = help_flags () in
+  Alcotest.(check bool) "parsed some flags" true (List.length flags > 8);
+  Alcotest.(check (list string))
+    "a long flag has one doc" []
+    (disagreements (fun f -> Some f.long) (fun f -> f.doc) flags);
+  Alcotest.(check (list string))
+    "a long flag has one short form" []
+    (disagreements
+       (fun f -> Some f.long)
+       (fun f -> Option.value f.short ~default:"none")
+       flags);
+  Alcotest.(check (list string))
+    "a short flag has one long form" []
+    (disagreements (fun f -> f.short) (fun f -> f.long) flags)
+
 let () =
   Alcotest.run "Lint"
     [
@@ -112,5 +198,10 @@ let () =
             env_is_read_only_through_env;
           Alcotest.test_case "docs name only variables Env knows" `Quick
             docs_name_only_known_env_vars;
+        ] );
+      ( "help",
+        [
+          Alcotest.test_case "each flag means one thing in every command" `Quick
+            each_flag_means_one_thing;
         ] );
     ]

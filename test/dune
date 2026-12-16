@@ -25,5 +25,6 @@
  (deps
   %{project_root}/README.md
   %{project_root}/docs/undo-stack.md
+  cram/help.t
   (glob_files %{project_root}/lib/*.ml))
  (libraries lib alcotest str))
