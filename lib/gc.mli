@@ -5,8 +5,8 @@ val retention : float
 
 val maybe_spawn : Ctx.t -> Store.t -> unit
 (** When the store has no [Gc_ran] event in the last 24 hours, starts a detached
-    [ctx.self_exe purge --expired --quiet] with [DDF_HOME] set to the store root
-    and stdio on [/dev/null], and returns at once. Never raises. *)
+    [ctx.self_exe] with [DDF_GC=1] and [DDF_HOME] set to the store root and
+    stdio on [/dev/null], and returns at once. Never raises. *)
 
 val purge_items :
   Ctx.t ->

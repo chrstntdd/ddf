@@ -11,10 +11,9 @@ let show = function
       Printf.sprintf "Undo { targets = %s }" (quoted_list targets)
   | Ok (Cli.List { anywhere }) ->
       Printf.sprintf "List { anywhere = %b }" anywhere
-  | Ok (Cli.Purge { yes; expired_only; quiet; targets }) ->
-      Printf.sprintf
-        "Purge { yes = %b; expired_only = %b; quiet = %b; targets = %s }" yes
-        expired_only quiet (quoted_list targets)
+  | Ok (Cli.Purge { yes; anywhere; targets }) ->
+      Printf.sprintf "Purge { yes = %b; anywhere = %b; targets = %s }" yes
+        anywhere (quoted_list targets)
   | Error code -> Printf.sprintf "Error %d" code
 
 let result_t =
@@ -26,8 +25,8 @@ let discards ?(interactive = false) ?(yolo = false) paths =
 let undoes targets = Ok (Cli.Undo { targets })
 let lists ?(anywhere = false) () = Ok (Cli.List { anywhere })
 
-let purges ?(yes = false) ?(expired_only = false) ?(quiet = false) targets =
-  Ok (Cli.Purge { yes; expired_only; quiet; targets })
+let purges ?(yes = false) ?(anywhere = false) targets =
+  Ok (Cli.Purge { yes; anywhere; targets })
 
 let usage_error = Error 2
 let exits_cleanly = Error 0
@@ -105,17 +104,16 @@ let purge_cases =
     ("purge", [ "purge" ], purges []);
     ("purge -y", [ "purge"; "-y" ], purges ~yes:true []);
     ("purge --yes", [ "purge"; "--yes" ], purges ~yes:true []);
-    ("purge --expired", [ "purge"; "--expired" ], purges ~expired_only:true []);
-    ("purge --quiet", [ "purge"; "--quiet" ], purges ~quiet:true []);
+    ("purge --anywhere", [ "purge"; "--anywhere" ], purges ~anywhere:true []);
+    ( "purge -y --anywhere",
+      [ "purge"; "-y"; "--anywhere" ],
+      purges ~yes:true ~anywhere:true [] );
     ( "purge with targets",
       [ "purge"; "9c1e"; "dist" ],
       purges [ "9c1e"; "dist" ] );
-    ( "purge with every flag and a target",
-      [ "purge"; "-y"; "--expired"; "--quiet"; "9c1e" ],
-      purges ~yes:true ~expired_only:true ~quiet:true [ "9c1e" ] );
-    ( "the GC invocation parses",
-      [ "purge"; "--expired"; "--quiet" ],
-      purges ~expired_only:true ~quiet:true [] );
+    ( "purge -y with a target",
+      [ "purge"; "-y"; "9c1e" ],
+      purges ~yes:true [ "9c1e" ] );
   ]
 
 let usage_error_cases =
@@ -136,6 +134,10 @@ let usage_error_cases =
     ("list has no --yolo", [ "list"; "--yolo" ], usage_error);
     ("purge has no --yolo", [ "purge"; "--yolo" ], usage_error);
     ("purge has no -i", [ "purge"; "-i" ], usage_error);
+    ("purge has no --expired", [ "purge"; "--expired" ], usage_error);
+    ( "purge --anywhere with a target is a usage error",
+      [ "purge"; "--anywhere"; "9c1e" ],
+      usage_error );
   ]
 
 let exit_zero_cases =

@@ -502,7 +502,7 @@ let spawn_script dir =
   let script = Filename.concat dir "fake-ddf" in
   Ts.write_file script
     "#!/bin/sh\n\
-     printf '%s\\n' \"$@\" \"$DDF_HOME\" > \"$DDF_HOME/marker.tmp\"\n\
+     printf '%s\\n' \"$#\" \"$DDF_GC\" \"$DDF_HOME\" > \"$DDF_HOME/marker.tmp\"\n\
      mv \"$DDF_HOME/marker.tmp\" \"$DDF_HOME/marker\"\n";
   Unix.chmod script 0o755;
   script
@@ -529,7 +529,7 @@ let spawn_ctx dir store ~self_exe =
        ~env:[ ("DDF_HOME", store.Store.root) ]
        ~now:now0 ~cwd:dir ~home:dir ~self_exe ())
 
-let spawn_runs_self_exe_with_purge_expired_and_the_store_as_ddf_home () =
+let spawn_runs_self_exe_with_ddf_gc_and_the_store_as_ddf_home () =
   Ts.with_tmp_dir (fun dir ->
       let script = spawn_script dir in
       let fresh = spawn_store dir "fresh" and stale = spawn_store dir "stale" in
@@ -546,9 +546,8 @@ let spawn_runs_self_exe_with_purge_expired_and_the_store_as_ddf_home () =
               let marker = Filename.concat store.Store.root "marker" in
               check_bool "marker written" true (wait_for marker);
               Alcotest.(check string)
-                "argv and DDF_HOME"
-                (String.concat "\n"
-                   [ "purge"; "--expired"; "--quiet"; store.root; "" ])
+                "no arguments, DDF_GC and DDF_HOME"
+                (String.concat "\n" [ "0"; "1"; store.root; "" ])
                 (Ts.read_file marker))
             [ fresh; stale ]))
 
@@ -576,6 +575,23 @@ let spawn_reaps_its_child_and_survives_a_missing_executable () =
       Gc.maybe_spawn
         (spawn_ctx dir unreadable ~self_exe:"/nonexistent/ddf")
         unreadable)
+
+let main_with_ddf_gc_runs_one_silent_pass_and_ignores_argv () =
+  with_store (fun dir store ->
+      ignore (plant ~ts:now0 store 1);
+      let ctx, io =
+        Ts.ctx
+          ~env:[ ("DDF_HOME", store.root); ("DDF_GC", "1") ]
+          ~now:after_retention ~cwd:dir ~home:dir ()
+      in
+      Alcotest.(check int) "exit 0" 0 (Cli.main ctx [| "ddf"; "--not-a-flag" |]);
+      check_exists "expired item purged" false (item_dir store 1);
+      Alcotest.(check int)
+        "gc_ran logged" 1
+        (List.length (of_kind Gc_ran store));
+      Alcotest.(check (list string))
+        "silent" []
+        (Ts.lines io.out @ Ts.lines io.err))
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
@@ -644,11 +660,13 @@ let () =
         ] );
       ( "maybe_spawn",
         [
-          case "runs self_exe with purge --expired and the store as DDF_HOME"
-            spawn_runs_self_exe_with_purge_expired_and_the_store_as_ddf_home;
+          case "runs self_exe with DDF_GC=1 and the store as DDF_HOME"
+            spawn_runs_self_exe_with_ddf_gc_and_the_store_as_ddf_home;
           case "is skipped after a recent gc_ran"
             spawn_is_skipped_after_a_recent_gc_ran;
           case "reaps its child and survives a missing executable"
             spawn_reaps_its_child_and_survives_a_missing_executable;
+          case "the spawned ddf runs one silent pass and ignores argv"
+            main_with_ddf_gc_runs_one_silent_pass_and_ignores_argv;
         ] );
     ]

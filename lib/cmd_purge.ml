@@ -4,18 +4,6 @@ let plural n word =
 
 let is_restorable (item : Ledger.item) = item.status = Restorable
 
-let run_expired (ctx : Ctx.t) ~quiet : Ctx.Exit_code.t =
-  match Gc.run_expired ctx (Store.resolve ctx) with
-  | Ok n ->
-      if not quiet then ctx.err ("purged " ^ plural n "item");
-      Ok
-  | Error msg ->
-      Report.print ctx
-        (Report.make "PURGE INCOMPLETE"
-           Report.
-             [ Text "I could not purge every expired item:"; Indented [ msg ] ]);
-      Failed
-
 let describe_candidate ~cwd : Ledger.target -> string = function
   | Op op -> Printf.sprintf "op %s" (Ids.to_string op.op_id)
   | Item item ->
@@ -37,9 +25,10 @@ let dedupe items =
       fresh)
     items
 
-let select (ctx : Ctx.t) items targets =
+let select (ctx : Ctx.t) ~anywhere items targets =
   match targets with
-  | [] -> Ok items
+  | [] when anywhere -> Ok items
+  | [] -> Ok (List.filter (Ledger.in_scope ~cwd:ctx.cwd) items)
   | _ ->
       let resolve (picked, errors) arg =
         match Ledger.resolve_target ~cwd:ctx.cwd items arg with
@@ -65,7 +54,7 @@ let confirmed (ctx : Ctx.t) ~yes items =
        (plural (List.length items) "item")
        (plural ops "op"))
 
-let purge (ctx : Ctx.t) store ~yes ~quiet items : Ctx.Exit_code.t =
+let purge (ctx : Ctx.t) store ~yes items : Ctx.Exit_code.t =
   if not (confirmed ctx ~yes items) then (
     ctx.err "cancelled, nothing purged";
     Failed)
@@ -77,9 +66,8 @@ let purge (ctx : Ctx.t) store ~yes ~quiet items : Ctx.Exit_code.t =
           match result with Ok () -> None | Error msg -> Some (item, msg))
         results
     in
-    if not quiet then
-      ctx.err
-        ("purged " ^ plural (List.length results - List.length failures) "item");
+    ctx.err
+      ("purged " ^ plural (List.length results - List.length failures) "item");
     List.iter
       (fun ((item : Ledger.item), msg) ->
         let path = Paths.display ~cwd:ctx.cwd item.src in
@@ -95,39 +83,32 @@ let purge (ctx : Ctx.t) store ~yes ~quiet items : Ctx.Exit_code.t =
       failures;
     if failures = [] then Ok else Failed
 
-let run_selected (ctx : Ctx.t) ~yes ~quiet targets : Ctx.Exit_code.t =
+let confirmation_needed =
+  Report.make "CONFIRMATION NEEDED"
+    Report.
+      [
+        Text
+          "A purge deletes items for good, so I ask first. I cannot ask here \
+           because stdin is not a terminal.";
+        Text "Hint: Pass -y to purge without asking.";
+      ]
+
+let nothing_to_purge (ctx : Ctx.t) ~anywhere targets =
+  ctx.err
+    (if anywhere || targets <> [] then "nothing to purge"
+     else Printf.sprintf "nothing to purge under %s" ctx.cwd)
+
+let run (ctx : Ctx.t) ~yes ~anywhere targets : Ctx.Exit_code.t =
   let store = Store.resolve ctx in
   let items = Ledger.load ctx store |> List.filter is_restorable in
-  match select ctx items targets with
+  match select ctx ~anywhere items targets with
   | Error reports ->
       List.iter (Report.print ctx) reports;
       Failed
   | Ok [] ->
-      ctx.err "nothing to purge";
+      nothing_to_purge ctx ~anywhere targets;
       Ok
-  | Ok selected -> purge ctx store ~yes ~quiet selected
-
-let run (ctx : Ctx.t) ~yes ~expired_only ~quiet targets : Ctx.Exit_code.t =
-  match (expired_only, targets) with
-  | true, _ :: _ ->
-      Report.print ctx
-        (Report.make "CONFLICTING OPTIONS"
-           [
-             Text
-               "--expired purges everything older than 3 days, so it does not \
-                take targets.";
-           ]);
+  | Ok _ when (not yes) && not ctx.stdin_tty ->
+      Report.print ctx confirmation_needed;
       Usage
-  | true, [] -> run_expired ctx ~quiet
-  | false, _ when (not yes) && not ctx.stdin_tty ->
-      Report.print ctx
-        (Report.make "CONFIRMATION NEEDED"
-           Report.
-             [
-               Text
-                 "A purge deletes items for good, so I ask first. I cannot ask \
-                  here because stdin is not a terminal.";
-               Text "Hint: Pass -y to purge without asking.";
-             ]);
-      Usage
-  | false, _ -> run_selected ctx ~yes ~quiet targets
+  | Ok selected -> purge ctx store ~yes selected

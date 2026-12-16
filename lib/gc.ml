@@ -245,13 +245,18 @@ let is_due_for_gc (ctx : Ctx.t) (store : Store.t) =
   | Ok (Some ts) -> ctx.now () -. ts >= gc_interval
   | Ok None | Error _ -> true
 
-let environment_with_home root =
+let gc_environment root =
+  let overrides = [ ("DDF_HOME", root); ("DDF_GC", "1") ] in
+  let overridden entry =
+    List.exists
+      (fun (name, _) -> String.starts_with ~prefix:(name ^ "=") entry)
+      overrides
+  in
   let others =
     Unix.environment () |> Array.to_list
-    |> List.filter (fun entry ->
-           not (String.starts_with ~prefix:"DDF_HOME=" entry))
+    |> List.filter (fun entry -> not (overridden entry))
   in
-  Array.of_list (("DDF_HOME=" ^ root) :: others)
+  Array.of_list (List.map (fun (k, v) -> k ^ "=" ^ v) overrides @ others)
 
 let rec reap pid =
   match Unix.waitpid [] pid with
@@ -282,7 +287,6 @@ let spawn_detached ~exe ~argv ~env =
 let maybe_spawn (ctx : Ctx.t) (store : Store.t) =
   try
     if is_due_for_gc ctx store then
-      spawn_detached ~exe:ctx.self_exe
-        ~argv:[| ctx.self_exe; "purge"; "--expired"; "--quiet" |]
-        ~env:(environment_with_home store.root)
+      spawn_detached ~exe:ctx.self_exe ~argv:[| ctx.self_exe |]
+        ~env:(gc_environment store.root)
   with _ -> ()

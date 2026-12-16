@@ -4,12 +4,7 @@ type command =
   | Discard of { interactive : bool; yolo : bool; paths : string list }
   | Undo of { targets : string list }
   | List of { anywhere : bool }
-  | Purge of {
-      yes : bool;
-      expired_only : bool;
-      quiet : bool;
-      targets : string list;
-    }
+  | Purge of { yes : bool; anywhere : bool; targets : string list }
 
 let version = "0.1.0"
 
@@ -103,22 +98,19 @@ let purge_cmd =
       & info [ "y"; "yes" ]
           ~doc:"Do not ask. Required when stdin is not a terminal.")
   in
-  let expired_only =
-    Arg.(
-      value & flag
-      & info [ "expired" ]
-          ~doc:"Purge only items older than 3 days. This never asks.")
-  in
-  let quiet =
-    Arg.(value & flag & info [ "quiet" ] ~doc:"Print nothing on success.")
-  in
   let targets =
     Arg.(
       value & pos_all string []
       & info [] ~docv:"TARGET"
           ~doc:
             "An operation or item ID prefix, or a path. Without targets, ddf \
-             purges every item.")
+             purges every item that $(b,list) shows.")
+  in
+  let purge yes anywhere targets =
+    match (anywhere, targets) with
+    | true, _ :: _ ->
+        `Error (true, "--anywhere applies only when no TARGET is given")
+    | _ -> `Ok (Purge { yes; anywhere; targets })
   in
   Cmd.v
     (Cmd.info "purge" ~exits ~doc:"Delete items from the graveyard for good."
@@ -127,15 +119,14 @@ let purge_cmd =
             [
               "Deletes items from the graveyard for good. They can no longer \
                be restored.";
-              "Without $(i,TARGET), ddf purges every item. With targets, it \
-               purges only those. Targets resolve as they do for $(b,undo).";
+              "Without $(i,TARGET), ddf purges every item under the current \
+               directory, or every item in the store with $(b,--anywhere). \
+               With targets, it purges only those. Targets resolve as they do \
+               for $(b,undo).";
               "On a terminal, ddf asks before it deletes. Without a terminal \
                it needs $(b,-y), or it exits 2.";
             ]))
-    Term.(
-      const (fun yes expired_only quiet targets ->
-          Purge { yes; expired_only; quiet; targets })
-      $ yes $ expired_only $ quiet $ targets)
+    Term.(ret (const purge $ yes $ anywhere_flag $ targets))
 
 let subcommands = [ undo_cmd; list_cmd; purge_cmd ]
 
@@ -194,10 +185,12 @@ let dispatch ctx = function
       Cmd_discard.run ctx ~interactive ~yolo paths
   | Undo { targets } -> Cmd_undo.run ctx targets
   | List { anywhere } -> Cmd_list.run ctx ~anywhere
-  | Purge { yes; expired_only; quiet; targets } ->
-      Cmd_purge.run ctx ~yes ~expired_only ~quiet targets
+  | Purge { yes; anywhere; targets } -> Cmd_purge.run ctx ~yes ~anywhere targets
 
-let main ctx argv =
-  match parse argv with
-  | Ok command -> Ctx.Exit_code.to_int (dispatch ctx command)
-  | Error code -> code
+let main (ctx : Ctx.t) argv =
+  if ctx.getenv "DDF_GC" = Some "1" then
+    match Gc.run_expired ctx (Store.resolve ctx) with Ok _ -> 0 | Error _ -> 1
+  else
+    match parse argv with
+    | Ok command -> Ctx.Exit_code.to_int (dispatch ctx command)
+    | Error code -> code
