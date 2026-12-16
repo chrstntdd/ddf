@@ -7,13 +7,6 @@ type outcome =
   | Unavailable of unavailable
   | Failed of failure
 
-type batch = {
-  op_id : Ids.t;
-  argv : string;
-  discarded_at : float;
-  items : Ledger.item list;
-}
-
 type tally = { restored : int; failed : bool }
 
 let make_parents dir =
@@ -168,7 +161,7 @@ let report_outcome (ctx : Ctx.t) (item : Ledger.item) = function
         (Report.make "CANNOT RESTORE" [ Text (unavailable_text path why) ])
   | Failed failure -> Report.print ctx (failure_report ctx item failure)
 
-let restore_batch (ctx : Ctx.t) ~op_id batch =
+let restore_op (ctx : Ctx.t) ~op_id (op : Ledger.op) =
   List.fold_left
     (fun tally item ->
       let outcome = restore_item ctx ~op_id item in
@@ -177,30 +170,16 @@ let restore_batch (ctx : Ctx.t) ~op_id batch =
       | Restored _ -> { tally with restored = tally.restored + 1 }
       | Unavailable _ | Failed _ -> { tally with failed = true })
     { restored = 0; failed = false }
-    batch.items
+    op.items
 
 let restorable_or_all (items : Ledger.item list) =
   match List.filter (fun (i : Ledger.item) -> i.status = Restorable) items with
   | [] -> items
   | live -> live
 
-let batch_of_target : Ledger.target -> batch = function
-  | Op op ->
-      {
-        op_id = op.op_id;
-        argv = op.argv;
-        discarded_at = op.discarded_at;
-        items = restorable_or_all op.items;
-      }
-  | Item item ->
-      {
-        op_id = item.op_id;
-        argv = item.argv;
-        discarded_at = item.discarded_at;
-        items = [ item ];
-      }
-
-let load (ctx : Ctx.t) = Ledger.load ctx (Store.readable ctx)
+let items_of_target : Ledger.target -> Ledger.item list = function
+  | Op op -> restorable_or_all op.items
+  | Item item -> [ item ]
 
 let shorten items =
   let all =
@@ -215,7 +194,7 @@ let describe_candidate ctx short : Ledger.target -> string = function
 
 let resolve (ctx : Ctx.t) items arg =
   match Ledger.resolve_target ~cwd:ctx.cwd items arg with
-  | Ids.Unique target -> Some (batch_of_target target)
+  | Ids.Unique target -> Some (items_of_target target)
   | Ids.Ambiguous candidates ->
       let short = shorten items in
       Report.print ctx
@@ -226,51 +205,68 @@ let resolve (ctx : Ctx.t) items arg =
       Report.print ctx (Report.no_match arg);
       None
 
-let exit_of failed : Ctx.Exit_code.t = if failed then Failed else Ok
+let dedupe items =
+  List.fold_left
+    (fun kept (item : Ledger.item) ->
+      if List.exists (fun (k : Ledger.item) -> k.item_id = item.item_id) kept
+      then kept
+      else kept @ [ item ])
+    [] items
 
-let summary (ctx : Ctx.t) short batch tally =
+let by_op (items : Ledger.item list) : Ledger.op list =
+  let op_ids =
+    List.fold_left
+      (fun ids (i : Ledger.item) ->
+        if List.mem i.op_id ids then ids else ids @ [ i.op_id ])
+      [] items
+  in
+  List.map
+    (fun op_id ->
+      let members =
+        List.filter (fun (i : Ledger.item) -> i.op_id = op_id) items
+      in
+      let first = List.hd members in
+      {
+        Ledger.op_id;
+        argv = first.argv;
+        discarded_at = first.discarded_at;
+        store = first.store;
+        items = members;
+      })
+    op_ids
+
+let selected_ops (ctx : Ctx.t) items targets =
+  match targets with
+  | [] -> (
+      match Ledger.next_undo items with
+      | Some op -> ([ op ], false)
+      | None ->
+          ctx.err "nothing to undo";
+          ([], false))
+  | _ ->
+      let picked = List.map (resolve ctx items) targets in
+      ( by_op (dedupe (List.concat_map (Option.value ~default:[]) picked)),
+        List.mem None picked )
+
+let summary (ctx : Ctx.t) short (op : Ledger.op) tally =
   if tally.restored > 0 then
     ctx.err
       (Printf.sprintf "restored %d %s from op %s (%s, %s)" tally.restored
          (if tally.restored = 1 then "item" else "items")
-         (short batch.op_id) batch.argv
-         (Render.ago ~now:(ctx.now ()) batch.discarded_at))
+         (short op.op_id) op.argv
+         (Render.ago ~now:(ctx.now ()) op.discarded_at))
 
-let nothing_to_undo (ctx : Ctx.t) ~anywhere =
-  ctx.err
-    (if anywhere then "nothing to undo"
-     else Printf.sprintf "nothing to undo under %s (try --anywhere)" ctx.cwd)
-
-let undo (ctx : Ctx.t) ~anywhere target : Ctx.Exit_code.t =
-  let items = load ctx in
+let run (ctx : Ctx.t) targets : Ctx.Exit_code.t =
+  let items = Ledger.load ctx (Store.readable ctx) in
   let short = shorten items in
   let op_id = Ids.generate () in
-  let batch =
-    match target with
-    | Some arg -> resolve ctx items arg
-    | None -> (
-        match Ledger.next_undo ~cwd:ctx.cwd ~anywhere items with
-        | Some op -> Some (batch_of_target (Op op))
-        | None ->
-            nothing_to_undo ctx ~anywhere;
-            None)
-  in
-  match batch with
-  | None -> Failed
-  | Some batch ->
-      let tally = restore_batch ctx ~op_id batch in
-      summary ctx short batch tally;
-      exit_of tally.failed
-
-let restore (ctx : Ctx.t) targets : Ctx.Exit_code.t =
-  let items = load ctx in
-  let op_id = Ids.generate () in
+  let ops, unresolved = selected_ops ctx items targets in
   let failed =
     List.fold_left
-      (fun failed arg ->
-        match resolve ctx items arg with
-        | None -> true
-        | Some batch -> (restore_batch ctx ~op_id batch).failed || failed)
-      false targets
+      (fun failed op ->
+        let tally = restore_op ctx ~op_id op in
+        summary ctx short op tally;
+        tally.failed || failed)
+      unresolved ops
   in
-  exit_of failed
+  if failed then Failed else Ok

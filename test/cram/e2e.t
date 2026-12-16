@@ -7,14 +7,13 @@ Every command against the real binary, in the order a person or an agent uses th
   $ mkdir -p home work/dist/js work/build && cd work
   $ echo app > dist/js/app.js
 
-The binary reports its version and lists the four subcommands in its help.
+The binary reports its version and lists the three subcommands in its help.
 
   $ ddf --version
   0.1.0
-  $ ddf --help=plain | grep -oE '^ +(undo|restore|list|purge)' | tr -d ' '
+  $ ddf --help=plain | grep -oE '^ +(undo|list|purge)' | tr -d ' '
   list
   purge
-  restore
   undo
 
 Discard two directories. The summary names the op and the undo command.
@@ -36,8 +35,7 @@ Undo puts both back.
   $ cat dist/js/app.js
   app
   $ run ddf undo
-  nothing to undo under PWD (try --anywhere)
-  [1]
+  nothing to undo
 
 A restore never overwrites. It puts the item next to the path that came back.
 
@@ -50,13 +48,14 @@ A restore never overwrites. It puts the item next to the path that came back.
   dist
   dist.restored-ID
 
-Restore by path brings back parents that are gone.
+Undo by path brings back parents that are gone.
 
   $ mkdir -p a/b && echo deep > a/b/c.txt
   $ ddf a/b/c.txt 2>/dev/null
   $ ddf a 2>/dev/null
-  $ run ddf restore a/b/c.txt
+  $ run ddf undo a/b/c.txt
   restored a/b/c.txt (created a, a/b)
+  restored 1 item from op ID (ddf a/b/c.txt, just now)
   $ cat a/b/c.txt
   deep
 

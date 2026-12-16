@@ -50,7 +50,6 @@ val resolve_target : cwd:string -> item list -> string -> target Ids.lookup
     [Paths.resolve_lenient] and returns the newest [Restorable] item whose [src]
     equals it. *)
 
-val next_undo : cwd:string -> anywhere:bool -> item list -> op option
-(** The newest op with at least one [Restorable] item; unless [anywhere], the
-    item must also be [in_scope]. The returned op contains only its [Restorable]
-    items. *)
+val next_undo : item list -> op option
+(** The newest op with at least one [Restorable] item. The returned op contains
+    only its [Restorable] items. *)

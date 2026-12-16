@@ -12,7 +12,7 @@
   test_report
   test_cli
   test_discard
-  test_restore
+  test_undo
   test_list
   test_purge
   test_gc)

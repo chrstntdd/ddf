@@ -439,7 +439,6 @@ let all_kinds : Events.kind list =
   ]
 
 let srcs = [ "/work/a/x"; "/work/a/z"; "/work/b/y"; "/elsewhere/q" ]
-let cwds = [ "/"; "/work"; "/work/a"; "/work/b"; "/elsewhere"; "/nowhere" ]
 
 let ids_gen =
   G.(
@@ -646,32 +645,26 @@ let resolve_target_finds_every_id_prefix =
           = List.sort compare (List.map target_view expected)
       | _ -> false)
 
-let next_undo_model ~cwd ~anywhere items =
+let next_undo_model items =
   Ledger.ops items
   |> List.find_map (fun (o : Ledger.op) ->
-         let live =
+         match
            List.filter (fun (i : Ledger.item) -> i.status = Restorable) o.items
-         in
-         if List.exists (fun i -> anywhere || Ledger.in_scope ~cwd i) live then
-           Some { o with items = live }
-         else None)
+         with
+         | [] -> None
+         | live -> Some { o with items = live })
 
 let next_undo_matches_the_model =
-  let gen = G.(triple two_store_items_gen (oneof_list cwds) bool) in
-  Test_support.qcheck
-    "next_undo is the newest op with a restorable item in scope" gen
-    ~print:(fun (h, cwd, anywhere) ->
-      Printf.sprintf "%s\ncwd=%s anywhere=%b" (print_two h) cwd anywhere)
-    (fun (histories, cwd, anywhere) ->
+  Test_support.qcheck "next_undo is the newest op with a restorable item"
+    two_store_items_gen ~print:print_two (fun histories ->
       let items = merged histories in
-      Ledger.next_undo ~cwd ~anywhere items
-      = next_undo_model ~cwd ~anywhere items)
+      Ledger.next_undo items = next_undo_model items)
 
 let undo_walks_the_stack_newest_first =
   Test_support.qcheck "repeated undo visits each live op once, newest first"
     two_store_items_gen ~print:print_two (fun histories ->
       let rec walk fuel items acc =
-        match Ledger.next_undo ~cwd:"/" ~anywhere:true items with
+        match Ledger.next_undo items with
         | None -> List.rev acc
         | Some _ when fuel = 0 -> List.rev acc
         | Some op ->

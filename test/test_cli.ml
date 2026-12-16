@@ -7,11 +7,8 @@ let show = function
   | Ok (Cli.Discard { interactive; yolo; paths }) ->
       Printf.sprintf "Discard { interactive = %b; yolo = %b; paths = %s }"
         interactive yolo (quoted_list paths)
-  | Ok (Cli.Undo { anywhere; target }) ->
-      Printf.sprintf "Undo { anywhere = %b; target = %s }" anywhere
-        (match target with None -> "None" | Some t -> "Some " ^ quote t)
-  | Ok (Cli.Restore { targets }) ->
-      Printf.sprintf "Restore { targets = %s }" (quoted_list targets)
+  | Ok (Cli.Undo { targets }) ->
+      Printf.sprintf "Undo { targets = %s }" (quoted_list targets)
   | Ok (Cli.List { anywhere; all }) ->
       Printf.sprintf "List { anywhere = %b; all = %b }" anywhere all
   | Ok (Cli.Purge { yes; expired_only; quiet; targets }) ->
@@ -26,8 +23,7 @@ let result_t =
 let discards ?(interactive = false) ?(yolo = false) paths =
   Ok (Cli.Discard { interactive; yolo; paths })
 
-let undoes ?(anywhere = false) target = Ok (Cli.Undo { anywhere; target })
-let restores targets = Ok (Cli.Restore { targets })
+let undoes targets = Ok (Cli.Undo { targets })
 
 let lists ?(anywhere = false) ?(all = false) () =
   Ok (Cli.List { anywhere; all })
@@ -59,7 +55,6 @@ let discard_cases =
     ("pur is a path, not purge", [ "pur" ], discards [ "pur" ]);
     ("und is a path, not undo", [ "und" ], discards [ "und" ]);
     ("lis is a path, not list", [ "lis" ], discards [ "lis" ]);
-    ("rest is a path, not restore", [ "rest" ], discards [ "rest" ]);
     ( "an abbreviation keeps its other arguments as paths",
       [ "pur"; "x" ],
       discards [ "pur"; "x" ] );
@@ -86,30 +81,18 @@ let discard_cases =
 
 let undo_cases =
   [
-    ("undo without a target", [ "undo" ], undoes None);
-    ("undo with a target", [ "undo"; "7f3a" ], undoes (Some "7f3a"));
-    ("undo --anywhere", [ "undo"; "--anywhere" ], undoes ~anywhere:true None);
-    ( "undo --anywhere with a target",
-      [ "undo"; "--anywhere"; "7f3a" ],
-      undoes ~anywhere:true (Some "7f3a") );
-    ( "undo accepts the flag after the target",
-      [ "undo"; "7f3a"; "--anywhere" ],
-      undoes ~anywhere:true (Some "7f3a") );
+    ("undo without a target", [ "undo" ], undoes []);
+    ("undo with a target", [ "undo"; "7f3a" ], undoes [ "7f3a" ]);
+    ( "undo with several targets",
+      [ "undo"; "9c1e"; "dist"; "b20d" ],
+      undoes [ "9c1e"; "dist"; "b20d" ] );
     ( "undo takes a path as its target",
       [ "undo"; "src/foo.ts" ],
-      undoes (Some "src/foo.ts") );
+      undoes [ "src/foo.ts" ] );
     ( "undo -- lets the target look like a flag",
       [ "undo"; "--"; "--anywhere" ],
-      undoes (Some "--anywhere") );
-  ]
-
-let restore_cases =
-  [
-    ("restore with one target", [ "restore"; "9c1e" ], restores [ "9c1e" ]);
-    ( "restore with several targets",
-      [ "restore"; "9c1e"; "dist"; "b20d" ],
-      restores [ "9c1e"; "dist"; "b20d" ] );
-    ("restore without a target is a usage error", [ "restore" ], usage_error);
+      undoes [ "--anywhere" ] );
+    ("restore is a path, not a command", [ "restore" ], discards [ "restore" ]);
   ]
 
 let list_cases =
@@ -155,15 +138,12 @@ let usage_error_cases =
     ( "an unknown flag on undo is a usage error",
       [ "undo"; "--bogus" ],
       usage_error );
-    ("undo takes at most one target", [ "undo"; "a"; "b" ], usage_error);
+    ("undo has no --anywhere", [ "undo"; "--anywhere" ], usage_error);
     ("undo has no -y", [ "undo"; "-y" ], usage_error);
     ("list takes no arguments", [ "list"; "x" ], usage_error);
     ("list has no --yolo", [ "list"; "--yolo" ], usage_error);
     ("purge has no --yolo", [ "purge"; "--yolo" ], usage_error);
     ("purge has no -i", [ "purge"; "-i" ], usage_error);
-    ( "restore --bogus is a usage error",
-      [ "restore"; "--bogus"; "a" ],
-      usage_error );
   ]
 
 let exit_zero_cases =
@@ -172,9 +152,6 @@ let exit_zero_cases =
     ("--help=plain exits cleanly", [ "--help=plain" ], exits_cleanly);
     ("--version exits cleanly", [ "--version" ], exits_cleanly);
     ("undo --help exits cleanly", [ "undo"; "--help=plain" ], exits_cleanly);
-    ( "restore --help exits cleanly",
-      [ "restore"; "--help=plain" ],
-      exits_cleanly );
     ("list --help exits cleanly", [ "list"; "--help=plain" ], exits_cleanly);
     ("purge --help exits cleanly", [ "purge"; "--help=plain" ], exits_cleanly);
     ("--help after a path exits cleanly", [ "a"; "--help=plain" ], exits_cleanly);
@@ -198,7 +175,6 @@ let () =
     [
       ("discard", List.map parse_case discard_cases);
       ("undo", List.map parse_case undo_cases);
-      ("restore", List.map parse_case restore_cases);
       ("list", List.map parse_case list_cases);
       ("purge", List.map parse_case purge_cases);
       ("usage errors", List.map parse_case usage_error_cases);

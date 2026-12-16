@@ -192,12 +192,11 @@ let resolve_target ~cwd items arg =
   | Ids.Missing -> resolve_path ~cwd items arg
   | found -> found
 
-let next_undo ~cwd ~anywhere items =
+let next_undo items =
   let restorable (i : item) = i.status = Restorable in
   List.find_map
     (fun (o : op) ->
-      let live = List.filter restorable o.items in
-      if List.exists (fun i -> anywhere || in_scope ~cwd i) live then
-        Some { o with items = live }
-      else None)
+      match List.filter restorable o.items with
+      | [] -> None
+      | live -> Some { o with items = live })
     (ops items)

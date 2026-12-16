@@ -2,8 +2,7 @@ open Cmdliner
 
 type command =
   | Discard of { interactive : bool; yolo : bool; paths : string list }
-  | Undo of { anywhere : bool; target : string option }
-  | Restore of { targets : string list }
+  | Undo of { targets : string list }
   | List of { anywhere : bool; all : bool }
   | Purge of {
       yes : bool;
@@ -17,7 +16,7 @@ let version = "0.1.0"
 let exits =
   [
     Cmd.Exit.info 0 ~doc:"on success.";
-    Cmd.Exit.info 1 ~doc:"when an item failed, or there was nothing to undo.";
+    Cmd.Exit.info 1 ~doc:"when an item failed.";
     Cmd.Exit.info 2
       ~doc:"on a usage error, or when $(b,-y) was required and not given.";
   ]
@@ -56,61 +55,33 @@ let discard_term =
     $ interactive $ yolo $ paths)
 
 let undo_cmd =
-  let target =
-    Arg.(
-      value
-      & pos 0 (some string) None
-      & info [] ~docv:"TARGET"
-          ~doc:
-            "An operation or item ID prefix, or a path. Without it, ddf picks \
-             the newest operation.")
-  in
-  Cmd.v
-    (Cmd.info "undo" ~exits ~doc:"Restore the items of the latest discard."
-       ~man:
-         (description
-            [
-              "Restores every restorable item of one operation.";
-              "Without $(i,TARGET), ddf picks the newest operation that has a \
-               restorable item under the current directory. Use \
-               $(b,--anywhere) to drop the directory limit.";
-              "Run $(b,undo) again to pick the operation before that one. \
-               There is no redo.";
-              "Missing parent directories are created. If the original path \
-               exists, ddf restores the item next to it as \
-               $(i,NAME).restored-$(i,ID).";
-              "With nothing to undo, ddf prints a note and exits 1.";
-            ]))
-    Term.(
-      const (fun anywhere target -> Undo { anywhere; target })
-      $ anywhere_flag $ target)
-
-let restore_cmd =
   let targets =
     Arg.(
-      non_empty & pos_all string []
+      value & pos_all string []
       & info [] ~docv:"TARGET"
           ~doc:
-            "An operation or item ID prefix, or a path. At least one is \
-             required.")
+            "An operation or item ID prefix, or a path. Without targets, ddf \
+             restores the newest operation.")
   in
   Cmd.v
-    (Cmd.info "restore" ~exits ~doc:"Restore single items or whole operations."
+    (Cmd.info "undo" ~exits ~doc:"Restore discarded items."
        ~man:
          (description
             [
-              "Restores each $(i,TARGET). A target is a unique ID prefix of an \
-               operation or an item, with at least 4 characters. Or it is a \
+              "Without $(i,TARGET), restores every restorable item of the \
+               newest operation. Run $(b,undo) again to restore the operation \
+               before that one. There is no redo.";
+              "With targets, restores each one. A target is a unique ID prefix \
+               of an operation or an item, with at least 4 characters, or a \
                path. If the same path was discarded more than once, the newest \
                restorable copy wins.";
-              "An operation restores all its restorable items.";
               "Missing parent directories are created. If the original path \
                exists, ddf restores the item next to it as \
                $(i,NAME).restored-$(i,ID).";
               "Items without a conflict are restored even when others fail. \
                Any failure exits 1.";
             ]))
-    Term.(const (fun targets -> Restore { targets }) $ targets)
+    Term.(const (fun targets -> Undo { targets }) $ targets)
 
 let list_cmd =
   let all =
@@ -166,7 +137,7 @@ let purge_cmd =
               "Deletes items from the graveyard for good. They can no longer \
                be restored.";
               "Without $(i,TARGET), ddf purges every item. With targets, it \
-               purges only those. Targets resolve as they do for $(b,restore).";
+               purges only those. Targets resolve as they do for $(b,undo).";
               "On a terminal, ddf asks before it deletes. Without a terminal \
                it needs $(b,-y), or it exits 2.";
             ]))
@@ -175,7 +146,7 @@ let purge_cmd =
           Purge { yes; expired_only; quiet; targets })
       $ yes $ expired_only $ quiet $ targets)
 
-let subcommands = [ undo_cmd; restore_cmd; list_cmd; purge_cmd ]
+let subcommands = [ undo_cmd; list_cmd; purge_cmd ]
 
 let info =
   Cmd.info "ddf" ~version ~exits
@@ -230,8 +201,7 @@ let parse argv =
 let dispatch ctx = function
   | Discard { interactive; yolo; paths } ->
       Cmd_discard.run ctx ~interactive ~yolo paths
-  | Undo { anywhere; target } -> Cmd_restore.undo ctx ~anywhere target
-  | Restore { targets } -> Cmd_restore.restore ctx targets
+  | Undo { targets } -> Cmd_undo.run ctx targets
   | List { anywhere; all } -> Cmd_list.run ctx ~anywhere ~all
   | Purge { yes; expired_only; quiet; targets } ->
       Cmd_purge.run ctx ~yes ~expired_only ~quiet targets

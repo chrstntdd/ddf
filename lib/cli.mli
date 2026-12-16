@@ -2,8 +2,7 @@
 
 type command =
   | Discard of { interactive : bool; yolo : bool; paths : string list }
-  | Undo of { anywhere : bool; target : string option }
-  | Restore of { targets : string list }
+  | Undo of { targets : string list }
   | List of { anywhere : bool; all : bool }
   | Purge of {
       yes : bool;
