@@ -7,14 +7,10 @@ Every command against the real binary, in the order a person or an agent uses th
   $ mkdir -p home work/dist/js work/build && cd work
   $ echo app > dist/js/app.js
 
-The binary reports its version and lists the three subcommands in its help.
+The binary reports its version. help.t holds its help.
 
   $ ddf --version
   0.1.0
-  $ ddf --help=plain | grep -oE '^ +(undo|list|purge)' | tr -d ' '
-  list
-  purge
-  undo
 
 Discard two directories. The summary names the op and the undo command.
 
