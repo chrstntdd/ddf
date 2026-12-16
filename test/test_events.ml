@@ -179,6 +179,20 @@ let test_open_sets_wal_and_user_version () =
         "user_version" "1"
         (scalar path "PRAGMA user_version"))
 
+let test_open_refuses_a_newer_schema () =
+  with_db_path (fun path ->
+      let db = Sqlite3.db_open path in
+      ignore (Sqlite3.exec db "PRAGMA user_version = 2");
+      ignore (Sqlite3.db_close db);
+      (match Events.open_db path with
+      | Ok db ->
+          Events.close db;
+          Alcotest.fail "opened a database from a newer ddf"
+      | Error _ -> ());
+      Alcotest.(check string)
+        "user_version kept" "2"
+        (scalar path "PRAGMA user_version"))
+
 let test_append_waits_for_a_competing_writer () =
   with_db_path (fun path ->
       with_db_ok path ignore;
@@ -511,6 +525,8 @@ let () =
             `Quick test_open_fails_cleanly_when_file_is_not_a_database;
           Alcotest.test_case "fails cleanly when the path is a directory" `Quick
             test_open_fails_cleanly_when_path_is_a_directory;
+          Alcotest.test_case "refuses a schema newer than this ddf" `Quick
+            test_open_refuses_a_newer_schema;
         ] );
       ( "concurrency",
         [
