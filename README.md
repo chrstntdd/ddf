@@ -163,10 +163,10 @@ or with `dune`
 opam exec -- dune exec bin/ddf.exe -- --help
 ```
 
-If you are consuming the binary from the build artifacts, ensure you allow the `ddf.exe` to be executable:
+If you are consuming the binary from the build artifacts, ensure you allow the `main.exe` to be executable:
 
 ```shell
-chmod +x ddf.exe
+chmod +x main.exe
 ```
 
 ## Installation
@@ -180,10 +180,10 @@ Install from release page for your environment. Be mindful of the platform archi
 
 On MacOS, extract the binary to a directory you prefer, like `~/bin`.
 
-Rename the file to drop the .exe
+Rename the file to `ddf`
 
 ```shell
-mv ./ddf.exe ddf
+mv ./main.exe ddf
 ```
 
 Allow the application to be executable
