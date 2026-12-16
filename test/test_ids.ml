@@ -47,9 +47,10 @@ let starts_with prefix id = String.starts_with ~prefix (Ids.to_string id)
 let short_is_the_minimal_prefix_that_resolves_back =
   Test_support.qcheck "short is the minimal prefix that finds the ID again"
     ids_with_duplicates ~print:print_ids (fun all ->
+      let short = Ids.shortener all in
       List.for_all
         (fun id ->
-          let s = Ids.short ~all id in
+          let s = short id in
           let n = String.length s in
           let shorter = String.sub s 0 (n - 1) in
           n >= 4 && starts_with s id
@@ -91,6 +92,17 @@ let find_prefix_matches_the_set_model =
       in
       sorted (Ids.find_prefix Fun.id all prefix) = find_prefix_model all prefix)
 
+let an_id_outside_all_gets_a_prefix_none_of_all_shares =
+  Test_support.qcheck "an ID outside all gets a prefix none of all shares"
+    G.(pair ids_with_duplicates Test_support.id_gen)
+    ~print:(fun (all, id) -> print_ids all ^ " / " ^ Ids.to_string id)
+    (fun (all, id) ->
+      let all = List.filter (fun o -> not (Ids.equal o id)) all in
+      let s = Ids.shortener all id in
+      String.length s >= 4
+      && starts_with s id
+      && not (List.exists (starts_with s) all))
+
 let () =
   Alcotest.run "Ids"
     [
@@ -99,6 +111,7 @@ let () =
           Alcotest.test_case "generate" `Quick generate_is_valid_and_distinct;
           of_string_accepts_exactly_16_lowercase_hex;
           short_is_the_minimal_prefix_that_resolves_back;
+          an_id_outside_all_gets_a_prefix_none_of_all_shares;
           find_prefix_matches_the_set_model;
         ] );
     ]

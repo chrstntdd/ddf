@@ -203,7 +203,7 @@ let short_op_id db op_id =
             e.event.op_id :: Option.to_list e.event.item_id)
           events
       in
-      Ids.short ~all op_id
+      Ids.shortener all op_id
 
 let summary (ctx : Ctx.t) (store : Store.t) ~short ~moved =
   let noun = if moved = 1 then "item" else "items" in

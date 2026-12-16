@@ -15,9 +15,10 @@ val compare : t -> t -> int
 
 module Table : Hashtbl.S with type key = t
 
-val short : all:t list -> t -> string
-(** The shortest prefix of [id], at least 4 characters, that no other ID in
-    [all] shares. *)
+val shortener : t list -> t -> string
+(** [shortener all] sorts [all] once and returns a function that gives an ID's
+    shortest prefix, at least 4 characters, that no other ID in [all] shares.
+    Apply it to [all] once and reuse the result. *)
 
 type 'a lookup = Unique of 'a | Ambiguous of 'a list | Missing
 

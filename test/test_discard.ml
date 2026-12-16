@@ -53,7 +53,7 @@ let short_op root =
       (fun (e : Events.draft) -> e.op_id :: Option.to_list e.item_id)
       events
   in
-  Ids.short ~all:ids (List.hd events).op_id
+  Ids.shortener ids (List.hd events).op_id
 
 let graveyard_dest w (e : Events.draft) =
   w.root // "graveyard" // id_string e.item_id

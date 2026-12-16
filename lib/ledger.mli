@@ -64,7 +64,8 @@ val ops : item list -> op list
     by op, newest op first, each op's items in discard order. *)
 
 val short : view -> Ids.t -> string
-(** [Ids.short] over every op and item ID in the view. *)
+(** [Ids.shortener] over every op and item ID in the view. Apply it to the view
+    once and reuse the result. *)
 
 type target = Op of op | Item of item
 

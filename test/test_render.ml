@@ -38,7 +38,7 @@ let render ?(hidden = []) ?(is_dir = fun _ -> false) ops =
           o.op_id :: List.map (fun (i : Ledger.item) -> i.item_id) o.items)
         ops
   in
-  Render.list ~now ~cwd ~retention ~short:(Ids.short ~all:ids) ~is_dir ops
+  Render.list ~now ~cwd ~retention ~short:(Ids.shortener ids) ~is_dir ops
 
 let check_lines expected actual =
   Alcotest.(check (list string)) "lines" expected actual

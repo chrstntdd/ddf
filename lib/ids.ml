@@ -32,16 +32,6 @@ let common_prefix_length a b =
   let rec go i = if i < n && Char.equal a.[i] b.[i] then go (i + 1) else i in
   go 0
 
-let short ~all id =
-  let longest_shared =
-    List.fold_left
-      (fun acc other ->
-        if String.equal other id then acc
-        else max acc (common_prefix_length id other))
-      0 all
-  in
-  String.sub id 0 (min (String.length id) (max min_prefix (longest_shared + 1)))
-
 type 'a lookup = Unique of 'a | Ambiguous of 'a list | Missing
 
 let find_prefix id_of values prefix =
@@ -61,3 +51,30 @@ let find_prefix id_of values prefix =
       |> List.rev
     in
     match distinct with [] -> Missing | [ v ] -> Unique v | vs -> Ambiguous vs
+
+let prefix_for id ~longest_shared =
+  String.sub id 0 (min (String.length id) (max min_prefix (longest_shared + 1)))
+
+(* In sorted order, the ID that shares the longest prefix with [id] is one of
+   its neighbours, so one sort gives every ID its short form. *)
+let shortener all =
+  let sorted = Array.of_list (List.sort_uniq String.compare all) in
+  let n = Array.length sorted in
+  let shorts = Table.create n in
+  Array.iteri
+    (fun i id ->
+      let shared j =
+        if j < 0 || j >= n then 0 else common_prefix_length id sorted.(j)
+      in
+      Table.replace shorts id
+        (prefix_for id ~longest_shared:(max (shared (i - 1)) (shared (i + 1)))))
+    sorted;
+  fun id ->
+    match Table.find_opt shorts id with
+    | Some short -> short
+    | None ->
+        prefix_for id
+          ~longest_shared:
+            (Array.fold_left
+               (fun acc other -> max acc (common_prefix_length id other))
+               0 sorted)

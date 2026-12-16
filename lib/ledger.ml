@@ -212,7 +212,7 @@ let find view id = List.find_opt (fun (i : item) -> Ids.equal i.item_id id) view
 
 let short view =
   let all = List.concat_map (fun (i : item) -> [ i.op_id; i.item_id ]) view in
-  fun id -> Ids.short ~all id
+  Ids.shortener all
 
 let target_id = function Op o -> o.op_id | Item i -> i.item_id
 
