@@ -50,6 +50,12 @@ val with_db : string -> (db -> 'a) -> ('a, string) result
 
 val append : db -> draft -> (unit, string) result
 
+val append_if_latest :
+  db -> latest_seq:int -> draft -> ([ `Appended | `Superseded ], string) result
+(** Appends the draft only while [latest_seq] is still the newest [seq] among
+    the events of the draft's item. [`Superseded] when another event for the
+    item was written since, and nothing is appended. *)
+
 val all : db -> t list
 (** Every event, ordered by [seq]. *)
 

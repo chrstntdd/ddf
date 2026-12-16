@@ -220,3 +220,6 @@ let last_gc db =
       step_rows db stmt (fun stmt ->
           result := Some (Sqlite3.column_double stmt 0));
       !result)
+
+let append_if_latest db ~latest_seq:_ d =
+  Result.map (fun () -> `Appended) (append db d)

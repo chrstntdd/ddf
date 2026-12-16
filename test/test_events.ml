@@ -193,6 +193,34 @@ let test_open_refuses_a_newer_schema () =
         "user_version kept" "2"
         (scalar path "PRAGMA user_version"))
 
+let test_append_if_latest_skips_a_superseded_item () =
+  with_db_path (fun path ->
+      with_db_ok path (fun db ->
+          let on_item kind = draft ~item:7 ~kind ~src:"/w/a" ~dest:"/g/a" () in
+          append_ok db (on_item Discarded);
+          append_ok db (on_item Restored);
+          let outcome_t =
+            Alcotest.testable
+              (fun fmt o ->
+                Format.pp_print_string fmt
+                  (match o with
+                  | `Appended -> "Appended"
+                  | `Superseded -> "Superseded"))
+              ( = )
+          in
+          Alcotest.check outcome_t "a stale seq is superseded" `Superseded
+            (ok
+               (Events.append_if_latest db ~latest_seq:1
+                  (on_item Observed_expired)));
+          Alcotest.check outcome_t "the current seq appends" `Appended
+            (ok
+               (Events.append_if_latest db ~latest_seq:2
+                  (on_item Observed_expired)));
+          Alcotest.(check (list kind_t))
+            "kinds"
+            [ Discarded; Restored; Observed_expired ]
+            (List.map (fun (e : Events.t) -> e.event.kind) (Events.all db))))
+
 let test_append_waits_for_a_competing_writer () =
   with_db_path (fun path ->
       with_db_ok path ignore;
@@ -507,6 +535,8 @@ let () =
             test_last_gc_is_none_without_gc;
           Alcotest.test_case "last_gc picks the newest Gc_ran" `Quick
             test_last_gc_picks_newest_gc_ran;
+          Alcotest.test_case "append_if_latest skips a superseded item" `Quick
+            test_append_if_latest_skips_a_superseded_item;
         ] );
       ( "with_db",
         [
