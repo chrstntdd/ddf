@@ -31,4 +31,10 @@ type t = {
 val command_line : t -> string
 (** [argv] joined with spaces, with the program name shown as [ddf]. *)
 
-val of_process : unit -> t
+type startup_error =
+  | No_working_directory of string  (** the system error text *)
+  | Home_not_set  (** [HOME] is unset or empty *)
+
+val of_process : unit -> (t, startup_error) result
+(** The real process. Fails when the working directory cannot be resolved, for
+    example because it was deleted, or when [HOME] is unset or empty. *)

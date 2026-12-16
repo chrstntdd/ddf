@@ -24,8 +24,7 @@ HOME unset, or set to the empty string:
   $ env -u HOME ddf kept
   -- HOME NOT SET
   
-  I need HOME to find the store and the directories I protect, but it is not
-  set.
+  I need HOME to find the store and the directories I protect, but it is not set.
   
   Hint: Set HOME to your home directory and run the command again.
   
@@ -33,8 +32,7 @@ HOME unset, or set to the empty string:
   $ HOME= ddf kept
   -- HOME NOT SET
   
-  I need HOME to find the store and the directories I protect, but it is not
-  set.
+  I need HOME to find the store and the directories I protect, but it is not set.
   
   Hint: Set HOME to your home directory and run the command again.
   

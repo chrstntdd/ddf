@@ -187,3 +187,29 @@ let main (ctx : Ctx.t) argv =
       match parse argv with
       | Ok command -> Ctx.Exit_code.to_int (dispatch ctx command)
       | Error code -> Ctx.Exit_code.to_int code)
+
+let startup_report : Ctx.startup_error -> Report.t = function
+  | No_working_directory message ->
+      Report.make "NO WORKING DIRECTORY"
+        [
+          Text "I cannot find the current directory. It may have been deleted:";
+          Indented [ message ];
+          Text
+            "Hint: Change to a directory that exists and run the command again.";
+        ]
+  | Home_not_set ->
+      Report.make "HOME NOT SET"
+        [
+          Text
+            "I need HOME to find the store and the directories I protect, but \
+             it is not set.";
+          Text
+            "Hint: Set HOME to your home directory and run the command again.";
+        ]
+
+let run_process () =
+  match Ctx.of_process () with
+  | Ok ctx -> main ctx Sys.argv
+  | Error error ->
+      List.iter prerr_endline (Report.render (startup_report error));
+      Ctx.Exit_code.to_int `Failed

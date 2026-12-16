@@ -12,3 +12,7 @@ val main : Ctx.t -> string array -> int
 (** With [DDF_GC=1] in the environment and no arguments after the program name,
     runs one silent GC pass over the store. This is how [Gc.maybe_spawn] starts
     the background GC. With arguments, [DDF_GC] is ignored. *)
+
+val run_process : unit -> int
+(** [main] over the real process. When the process gives no usable working
+    directory or [HOME], prints a report and returns 1. *)
