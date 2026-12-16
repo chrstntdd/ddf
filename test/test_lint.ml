@@ -36,9 +36,9 @@ let hand_typed_commands () =
   ml_files ()
   |> List.filter (fun f -> not (List.mem f [ "cli.ml"; "command.ml" ]))
   |> List.concat_map (fun f ->
-         string_literals (read (Filename.concat lib_dir f))
-         |> List.filter (fun s -> Str.string_match suggests_a_command s 0)
-         |> List.map (fun s -> Printf.sprintf "%s: %S" f s))
+      string_literals (read (Filename.concat lib_dir f))
+      |> List.filter (fun s -> Str.string_match suggests_a_command s 0)
+      |> List.map (fun s -> Printf.sprintf "%s: %S" f s))
 
 let no_hand_typed_commands () =
   Alcotest.(check (list string))
@@ -57,7 +57,7 @@ let env_reads_outside_env () =
   ml_files ()
   |> List.filter (fun f -> not (List.mem f process_wiring))
   |> List.filter (fun f ->
-         contains ~sub:"getenv" (read (Filename.concat lib_dir f)))
+      contains ~sub:"getenv" (read (Filename.concat lib_dir f)))
 
 let env_var_name = Str.regexp {|\(DDF\|XDG\)_[A-Z_]+|}
 
@@ -84,9 +84,9 @@ let env_is_read_only_through_env () =
     (ml_files ()
     |> List.filter (fun f -> f <> "env.ml")
     |> List.concat_map (fun f ->
-           string_literals (read (Filename.concat lib_dir f))
-           |> List.concat_map env_names_in
-           |> List.map (fun name -> Printf.sprintf "%s: %s" f name)))
+        string_literals (read (Filename.concat lib_dir f))
+        |> List.concat_map env_names_in
+        |> List.map (fun name -> Printf.sprintf "%s: %s" f name)))
 
 let docs_name_only_known_env_vars () =
   Alcotest.(check (list string))
@@ -246,20 +246,20 @@ let runs_ddf = function
 let ddf_commands path =
   code_lines path
   |> List.map (fun line ->
-         let line = String.trim line in
-         if String.starts_with ~prefix:"$ " line then
-           String.sub line 2 (String.length line - 2)
-         else line)
+      let line = String.trim line in
+      if String.starts_with ~prefix:"$ " line then
+        String.sub line 2 (String.length line - 2)
+      else line)
   |> List.filter_map (fun line ->
-         let words = shell_words line in
-         if runs_ddf words then Some (line, words) else None)
+      let words = shell_words line in
+      if runs_ddf words then Some (line, words) else None)
 
 let unparsable_commands path =
   ddf_commands path
   |> List.filter (fun (_, words) ->
-         match Ddf.Cli.parse (Array.of_list words) with
-         | Ok _ | Error `Ok -> false
-         | Error (`Failed | `Usage) -> true)
+      match Ddf.Cli.parse (Array.of_list words) with
+      | Ok _ | Error `Ok -> false
+      | Error (`Failed | `Usage) -> true)
   |> List.map (fun (line, _) -> Printf.sprintf "%s: %s" path line)
 
 let docs_show_only_commands_ddf_accepts () =
@@ -277,12 +277,12 @@ let modules_without_import () =
   ml_files ()
   |> List.filter (fun f -> not (String.equal f "import.ml"))
   |> List.filter (fun f ->
-         let first =
-           In_channel.with_open_bin
-             (Filename.concat lib_dir f)
-             In_channel.input_line
-         in
-         not (Option.equal String.equal first (Some import_line)))
+      let first =
+        In_channel.with_open_bin
+          (Filename.concat lib_dir f)
+          In_channel.input_line
+      in
+      not (Option.equal String.equal first (Some import_line)))
 
 let every_module_opens_import () =
   Alcotest.(check (list string))

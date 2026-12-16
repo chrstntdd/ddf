@@ -474,12 +474,12 @@ let print_history events =
   events
   |> List.sort (fun (a : Events.t) b -> compare a.seq b.seq)
   |> List.map (fun (e : Events.t) ->
-         Printf.sprintf "%d %s op=%s item=%s ts=%g src=%s" e.seq
-           (Events.kind_to_string e.event.kind)
-           (Ids.to_string e.event.op_id)
-           (Option.fold ~none:"-" ~some:Ids.to_string e.event.item_id)
-           e.event.ts
-           (Option.value e.event.src ~default:"-"))
+      Printf.sprintf "%d %s op=%s item=%s ts=%g src=%s" e.seq
+        (Events.kind_to_string e.event.kind)
+        (Ids.to_string e.event.op_id)
+        (Option.fold ~none:"-" ~some:Ids.to_string e.event.item_id)
+        e.event.ts
+        (Option.value e.event.src ~default:"-"))
   |> String.concat "\n"
 
 let one_store_gen =
@@ -501,38 +501,38 @@ let project_model (events : Events.t list) =
   in
   by_seq
   |> List.filter_map (fun (e : Events.t) ->
-         match e.event with
-         | {
-          kind = Discarded;
-          item_id = Some id;
-          src = Some src;
-          dest = Some dest;
-          _;
-         }
-           when List.find
-                  (fun (d : Events.t) -> d.event.kind = Discarded)
-                  (of_item id)
-                == e ->
-             let latest =
-               List.fold_left
-                 (fun acc (x : Events.t) ->
-                   Option.value (spec_status x.event.kind) ~default:acc)
-                 Ledger.Restorable (of_item id)
-             in
-             Some
-               ( e.seq,
-                 {
-                   Ledger.item_id = id;
-                   op_id = e.event.op_id;
-                   src = Test_support.path src;
-                   dest = Test_support.path dest;
-                   discarded_at = e.event.ts;
-                   argv = e.event.argv;
-                   status = latest;
-                 } )
-         | _ -> None)
+      match e.event with
+      | {
+       kind = Discarded;
+       item_id = Some id;
+       src = Some src;
+       dest = Some dest;
+       _;
+      }
+        when List.find
+               (fun (d : Events.t) -> d.event.kind = Discarded)
+               (of_item id)
+             == e ->
+          let latest =
+            List.fold_left
+              (fun acc (x : Events.t) ->
+                Option.value (spec_status x.event.kind) ~default:acc)
+              Ledger.Restorable (of_item id)
+          in
+          Some
+            ( e.seq,
+              {
+                Ledger.item_id = id;
+                op_id = e.event.op_id;
+                src = Test_support.path src;
+                dest = Test_support.path dest;
+                discarded_at = e.event.ts;
+                argv = e.event.argv;
+                status = latest;
+              } )
+      | _ -> None)
   |> List.sort (fun (sa, (a : Ledger.item)) (sb, b) ->
-         compare (b.discarded_at, sb) (a.discarded_at, sa))
+      compare (b.discarded_at, sb) (a.discarded_at, sa))
   |> List.map snd
 
 let project_matches_the_model =
@@ -621,11 +621,10 @@ let next_undo_model scope items =
   in
   Ledger.ops items
   |> List.find_map (fun (o : Ledger.op) ->
-         let live =
-           List.filter (fun (i : Ledger.item) -> i.status = Restorable) o.items
-         in
-         if List.exists in_scope live then Some { o with items = live }
-         else None)
+      let live =
+        List.filter (fun (i : Ledger.item) -> i.status = Restorable) o.items
+      in
+      if List.exists in_scope live then Some { o with items = live } else None)
 
 let scope_gen =
   G.(
@@ -677,9 +676,7 @@ let undo_walks_the_stack_newest_first =
       let live =
         Ledger.ops items
         |> List.filter (fun (o : Ledger.op) ->
-               List.exists
-                 (fun (i : Ledger.item) -> i.status = Restorable)
-                 o.items)
+            List.exists (fun (i : Ledger.item) -> i.status = Restorable) o.items)
         |> List.map (fun (o : Ledger.op) -> o.op_id)
       in
       walk (List.length items) events [] = live)

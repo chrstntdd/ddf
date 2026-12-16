@@ -547,22 +547,21 @@ let node_gen =
   G.(
     sized_size (int_bound 2)
     @@ fix (fun self depth ->
-           let leaf =
-             [
-               map2
-                 (fun c p -> F (c, p))
-                 (string_size (int_range 0 20))
-                 (oneof_list [ 0o600; 0o644; 0o755 ]);
-               map
-                 (fun t -> L t)
-                 (oneof_list [ "a"; "../elsewhere"; "/nonexistent" ]);
-             ]
-           in
-           if depth = 0 then oneof (return (D []) :: leaf)
-           else
-             oneof
-               (map (fun c -> D c) (distinct_children (self (depth - 1)))
-               :: leaf)))
+        let leaf =
+          [
+            map2
+              (fun c p -> F (c, p))
+              (string_size (int_range 0 20))
+              (oneof_list [ 0o600; 0o644; 0o755 ]);
+            map
+              (fun t -> L t)
+              (oneof_list [ "a"; "../elsewhere"; "/nonexistent" ]);
+          ]
+        in
+        if depth = 0 then oneof (return (D []) :: leaf)
+        else
+          oneof
+            (map (fun c -> D c) (distinct_children (self (depth - 1))) :: leaf)))
 
 let rec build path = function
   | F (contents, perm) ->
