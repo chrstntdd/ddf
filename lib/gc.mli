@@ -1,5 +1,3 @@
-(** Expiry of graveyard items. See the spec's GC section. *)
-
 val retention : float
 (** 3 days, in seconds. *)
 

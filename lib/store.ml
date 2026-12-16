@@ -1,23 +1,20 @@
 open! Import
 
 type kind = Env | Global
-type t = { kind : kind; root : string; db : string; graveyard : string }
+type t = { kind : kind; root : Paths.t; db : string; graveyard : Paths.t }
 
-(* Every path ddf records under the store starts with [root], and purge checks
-   a recorded path against it by string, so one store must have one spelling:
-   [realpath] when the root exists, else its deepest existing ancestor's. *)
 let canonical root =
-  match Unix.realpath root with
+  match Paths.realpath root with
   | real -> real
-  | exception Unix.Unix_error _ -> Paths.resolve_lenient ~cwd:"/" root
+  | exception Unix.Unix_error _ -> Paths.resolve_lenient ~cwd:Paths.root root
 
 let of_root kind root =
   let root = canonical root in
   {
     kind;
     root;
-    db = Filename.concat root "ddf.db";
-    graveyard = Filename.concat root "graveyard";
+    db = Paths.to_string (Paths.child root "ddf.db");
+    graveyard = Paths.child root "graveyard";
   }
 
 let non_empty = function Some "" | None -> None | Some s -> Some s
@@ -36,7 +33,7 @@ let global_root (ctx : Ctx.t) =
 let resolve (ctx : Ctx.t) =
   match non_empty (Env.get ctx Env.ddf_home) with
   | Some root when Filename.is_relative root ->
-      of_root Env (Filename.concat ctx.cwd root)
+      of_root Env (Filename.concat (Paths.to_string ctx.cwd) root)
   | Some root -> of_root Env root
   | None -> of_root Global (global_root ctx)
 
@@ -49,8 +46,9 @@ let rec mkdir_p dir =
 
 let ensure store =
   try
-    mkdir_p store.graveyard;
-    Unix.access store.graveyard [ W_OK; X_OK ];
+    let graveyard = Paths.to_string store.graveyard in
+    mkdir_p graveyard;
+    Unix.access graveyard [ W_OK; X_OK ];
     Ok ()
   with Unix.Unix_error (err, _, _) ->
     Error
@@ -59,7 +57,7 @@ let ensure store =
            [
              Text
                (Printf.sprintf "I cannot write to the graveyard at %s:"
-                  store.root);
+                  (Paths.to_string store.root));
              Indented [ Unix.error_message err ];
              Text
                (Printf.sprintf

@@ -23,7 +23,7 @@ let in_world f =
       f ~tmp ~home ~cwd)
 
 let guard ?(store = Store.of_root Env "/nonexistent/store") ~home ~cwd path =
-  Guard.check ~home ~cwd ~store path
+  Guard.check ~home ~cwd:(T.path cwd) ~store (T.path path)
 
 let mkgit dir = T.mkdir_p (Filename.concat dir ".git")
 
@@ -108,11 +108,13 @@ let test_store_root_and_anything_inside_it_are_blocked () =
   in_world (fun ~tmp ~home ~cwd ->
       let root = Filename.concat tmp "store" in
       let store = Store.of_root Env root in
-      let item = Filename.concat store.graveyard "abc123/file" in
+      let item =
+        Filename.concat (Ddf.Paths.to_string store.graveyard) "abc123/file"
+      in
       T.write_file item "x";
       check_reason "root" (Some Store_dir) (guard ~store ~home ~cwd root);
       check_reason "graveyard" (Some Store_dir)
-        (guard ~store ~home ~cwd store.graveyard);
+        (guard ~store ~home ~cwd (Ddf.Paths.to_string store.graveyard));
       check_reason "item" (Some Store_dir) (guard ~store ~home ~cwd item);
       check_reason "db" (Some Store_dir) (guard ~store ~home ~cwd store.db))
 

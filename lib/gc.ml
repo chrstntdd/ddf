@@ -41,7 +41,8 @@ let rec remove_tree path =
           Unix.rmdir path)
   | _ -> tolerate_vanished (fun () -> Unix.unlink path)
 
-let purging_dir (store : Store.t) = Filename.concat store.graveyard ".purging"
+let graveyard (store : Store.t) = Paths.to_string store.graveyard
+let purging_dir (store : Store.t) = Filename.concat (graveyard store) ".purging"
 
 let ensure_purging_dir store =
   let dir = purging_dir store in
@@ -58,25 +59,19 @@ let ensure_purging_dir store =
 
 let claim (store : Store.t) id =
   let* purging = ensure_purging_dir store in
-  let from = Filename.concat store.graveyard id in
+  let from = Filename.concat (graveyard store) id in
   let into = Filename.concat purging id in
   let* () = attempt (fun () -> Unix.rename from into) in
   Ok (from, into)
 
 let check_dest (store : Store.t) (item : Ledger.item) =
-  let graveyard = store.graveyard in
-  let dir = Filename.concat graveyard (Ids.to_string item.item_id) in
-  let base = Filename.basename item.dest in
-  if
-    (not (String.equal base "."))
-    && (not (String.equal base ".."))
-    && String.equal item.dest (Filename.concat dir base)
-    && Paths.is_under ~root:graveyard item.dest
-  then Ok ()
+  let dir = Paths.child store.graveyard (Ids.to_string item.item_id) in
+  if Paths.equal (Paths.parent item.dest) dir then Ok ()
   else
     Error
       (Printf.sprintf "%s is outside the graveyard at %s, so I left it alone"
-         item.dest graveyard)
+         (Paths.to_string item.dest)
+         (graveyard store))
 
 let purged_event ctx ~op_id ~item_id ~src ~dest ~detail =
   Events.make ctx ~op_id ~item_id ?src ~dest ?detail Purged
@@ -93,8 +88,10 @@ let purge_claimed ctx db store ~op_id ~item_id ~src ~dest ~detail =
 
 let purge_in ctx db store ~op_id (item : Ledger.item) =
   let* () = check_dest store item in
-  purge_claimed ctx db store ~op_id ~item_id:item.item_id ~src:(Some item.src)
-    ~dest:item.dest ~detail:None
+  purge_claimed ctx db store ~op_id ~item_id:item.item_id
+    ~src:(Some (Paths.to_string item.src))
+    ~dest:(Paths.to_string item.dest)
+    ~detail:None
 
 let purge_items ctx (store : Store.t) items =
   let op_id = Ids.generate () in
@@ -139,14 +136,14 @@ let discarded_ids events =
 
 let expired_orphans (ctx : Ctx.t) (store : Store.t) known =
   let now = ctx.now () in
-  match list_dir store.graveyard with
+  match list_dir (graveyard store) with
   | exception Unix.Unix_error _ -> []
   | names ->
       List.filter_map
         (fun name ->
           match Ids.of_string name with
           | Some id when not (Ids.Table.mem known id) -> (
-              match Unix.lstat (Filename.concat store.graveyard name) with
+              match Unix.lstat (Filename.concat (graveyard store) name) with
               | { st_kind = S_DIR; st_ctime; _ }
                 when Float.O.(now -. st_ctime >= retention) ->
                   Some id
@@ -156,7 +153,7 @@ let expired_orphans (ctx : Ctx.t) (store : Store.t) known =
         names
 
 let purge_orphan ctx db (store : Store.t) ~op_id id =
-  let dest = Filename.concat store.graveyard (Ids.to_string id) in
+  let dest = Filename.concat (graveyard store) (Ids.to_string id) in
   purge_claimed ctx db store ~op_id ~item_id:id ~src:None ~dest
     ~detail:(Some "orphan")
 
@@ -179,7 +176,7 @@ let gc_pass ctx (store : Store.t) db =
   |> Ledger.restorable Everywhere
   |> List.filter (is_due ctx)
   |> List.iter (fun (item : Ledger.item) ->
-         record item.dest (purge_in ctx db store ~op_id item));
+         record (Paths.to_string item.dest) (purge_in ctx db store ~op_id item));
   expired_orphans ctx store known
   |> List.iter (fun id ->
          record (Ids.to_string id) (purge_orphan ctx db store ~op_id id));
@@ -195,7 +192,7 @@ let gc_pass ctx (store : Store.t) db =
            (String.concat "; " failed))
 
 let with_gc_lock (store : Store.t) f =
-  let path = Filename.concat store.graveyard ".gc.lock" in
+  let path = Filename.concat (graveyard store) ".gc.lock" in
   let* fd =
     attempt (fun () -> Unix.openfile path [ O_RDWR; O_CREAT; O_CLOEXEC ] 0o600)
   in
@@ -210,7 +207,7 @@ let with_gc_lock (store : Store.t) f =
           Error (Printf.sprintf "%s: %s" path (Unix.error_message e)))
 
 let run_expired ctx (store : Store.t) =
-  match Unix.lstat store.graveyard with
+  match Unix.lstat (graveyard store) with
   | exception Unix.Unix_error (e, _, _) when vanished e -> Ok 0
   | _ ->
       with_gc_lock store (fun () ->
@@ -270,5 +267,5 @@ let maybe_spawn (ctx : Ctx.t) (store : Store.t) =
   try
     if is_due_for_gc ctx store then
       spawn_detached ~exe:ctx.self_exe ~argv:[| ctx.self_exe |]
-        ~env:(gc_environment store.root)
+        ~env:(gc_environment (Paths.to_string store.root))
   with Unix.Unix_error _ | Sys_error _ -> ()

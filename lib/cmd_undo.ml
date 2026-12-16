@@ -1,8 +1,8 @@
 open! Import
 
 type unavailable = Was_restored | Was_expired | Was_purged
-type placement = In_place of { created : string list } | Beside of string
-type failure = Both_taken of string | System of string
+type placement = In_place of { created : Paths.t list } | Beside of Paths.t
+type failure = Both_taken of Paths.t | System of string
 
 type outcome =
   | Restored of placement
@@ -14,54 +14,59 @@ type tally = { restored : int; failed : bool }
 let make_parents dir =
   let created = ref [] in
   let rec go dir =
-    match Unix.stat dir with
+    let path = Paths.to_string dir in
+    match Unix.stat path with
     | { st_kind = S_DIR; _ } -> ()
-    | _ -> raise (Unix.Unix_error (Unix.ENOTDIR, "mkdir", dir))
+    | _ -> raise (Unix.Unix_error (Unix.ENOTDIR, "mkdir", path))
     | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
-        go (Filename.dirname dir);
-        Unix.mkdir dir 0o755;
+        go (Paths.parent dir);
+        Unix.mkdir path 0o755;
         created := dir :: !created
   in
   go dir;
   List.rev !created
 
 let sibling_of (item : Ledger.item) =
-  item.src ^ ".restored-" ^ String.sub (Ids.to_string item.item_id) 0 8
+  Paths.with_suffix item.src
+    (".restored-" ^ String.sub (Ids.to_string item.item_id) 0 8)
 
 let place (item : Ledger.item) ~created =
-  match Fs.rename_noreplace item.dest item.src with
+  let dest = Paths.to_string item.dest in
+  match Fs.rename_noreplace dest (Paths.to_string item.src) with
   | () -> Restored (In_place { created })
   | exception Unix.Unix_error (Unix.EEXIST, _, _) -> (
       let sibling = sibling_of item in
-      match Fs.rename_noreplace item.dest sibling with
+      match Fs.rename_noreplace dest (Paths.to_string sibling) with
       | () -> Restored (Beside sibling)
       | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
           Failed (Both_taken sibling))
 
 let move (item : Ledger.item) =
   try
-    let created = make_parents (Filename.dirname item.src) in
+    let created = make_parents (Paths.parent item.src) in
     match place item ~created with
     | outcome -> outcome
-    | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
-        (* a concurrent restore moved the item first *)
-        Unavailable Was_restored
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Unavailable Was_restored
   with Unix.Unix_error (err, _, _) -> Failed (System (Unix.error_message err))
 
 let detail_of = function
   | In_place { created = [] } -> None
-  | In_place { created } -> Some ("created " ^ String.concat ", " created)
-  | Beside sibling -> Some ("original path exists, restored as " ^ sibling)
+  | In_place { created } ->
+      Some ("created " ^ String.concat ", " (List.map Paths.to_string created))
+  | Beside sibling ->
+      Some ("original path exists, restored as " ^ Paths.to_string sibling)
 
 let failure_detail (item : Ledger.item) = function
   | Both_taken sibling ->
-      Printf.sprintf "%s exists and so does %s" item.src sibling
+      Printf.sprintf "%s exists and so does %s" (Paths.to_string item.src)
+        (Paths.to_string sibling)
   | System msg -> msg
 
 let log (ctx : Ctx.t) (store : Store.t) db ~op_id (item : Ledger.item) kind
     detail =
   let draft =
-    Events.make ctx ~op_id ~item_id:item.item_id ~src:item.src ~dest:item.dest
+    Events.make ctx ~op_id ~item_id:item.item_id ~src:(Paths.to_string item.src)
+      ~dest:(Paths.to_string item.dest)
       ?detail kind
   in
   match Events.append db draft with
@@ -77,12 +82,13 @@ let log (ctx : Ctx.t) (store : Store.t) db ~op_id (item : Ledger.item) kind
                      at %s:"
                     (Events.kind_to_string kind)
                     (Paths.display ~cwd:ctx.cwd item.src)
-                    store.root);
+                    (Paths.to_string store.root));
                Indented [ msg ];
              ])
 
 let remove_item_dir (item : Ledger.item) =
-  try Unix.rmdir (Filename.dirname item.dest) with Unix.Unix_error _ -> ()
+  try Unix.rmdir (Paths.to_string (Paths.parent item.dest))
+  with Unix.Unix_error _ -> ()
 
 let restore_item ctx store db ~op_id (item : Ledger.item) =
   match item.status with

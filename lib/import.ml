@@ -1,8 +1,3 @@
-(* Polymorphic comparison type-checks on any value and compares runtime
-   representations, so it silently accepts closures, cyclic values and types
-   whose equality is not structural. As in Base, these names are int-only:
-   any other type needs its own equal or compare. *)
-
 let ( = ) = Int.equal
 let ( <> ) a b = not (Int.equal a b)
 let ( < ) (a : int) b = Stdlib.( < ) a b
@@ -16,7 +11,6 @@ let max = Int.max
 module Float = struct
   include Float
 
-  (** Comparison operators for floats, for use as [Float.O.(a < b)]. *)
   module O = struct
     let ( = ) = Float.equal
     let ( < ) (a : float) b = Stdlib.( < ) a b
@@ -26,10 +20,6 @@ module Float = struct
   end
 end
 
-(* A shadowed name below is a polymorphic variant, not a function, so a call
-   fails to type-check and the error names the replacement. These are the
-   comparisons that are polymorphic underneath and the functions that raise
-   on an empty input. *)
 module List = struct
   include List
 

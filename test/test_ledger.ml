@@ -60,7 +60,7 @@ let item_ids items = List.map (fun (i : Ledger.item) -> i.item_id) items
 let ok = function Ok v -> v | Error e -> Alcotest.failf "unexpected: %s" e
 
 let write_events (store : Store.t) drafts =
-  Test_support.mkdir_p store.root;
+  Test_support.mkdir_p (Ddf.Paths.to_string store.root);
   ok
     (Events.with_db store.db (fun db ->
          List.iter (fun d -> ok (Events.append db d)) drafts))
@@ -217,11 +217,11 @@ let test_load_skips_a_missing_db_silently_and_does_not_create_it () =
         (Test_support.exists store.db);
       Alcotest.(check bool)
         "root not created" false
-        (Test_support.exists store.root))
+        (Test_support.exists (Ddf.Paths.to_string store.root)))
 
 let test_load_does_not_create_a_db_in_an_existing_empty_store () =
   with_store ~name:"empty" (fun dir store ->
-      Test_support.mkdir_p store.root;
+      Test_support.mkdir_p (Ddf.Paths.to_string store.root);
       let ctx, io = make_ctx ~now:5000. dir in
       Alcotest.(check int) "items" 0 (restorable_count (Ledger.load ctx store));
       Alcotest.(check (list string)) "no notes" [] (Test_support.lines io.err);
@@ -241,7 +241,9 @@ let test_load_notes_an_unreadable_store_once () =
         "one report" [ "-- UNREADABLE STORE" ] (Test_support.headers err);
       Alcotest.(check bool)
         "names the store" true
-        (Test_support.contains ~sub:broken.root (Test_support.prose err)))
+        (Test_support.contains
+           ~sub:(Paths.to_string broken.root)
+           (Test_support.prose err)))
 
 let test_load_notes_a_corrupt_db_once_and_leaves_it_untouched () =
   with_store ~name:"corrupt" (fun dir store ->
@@ -257,6 +259,16 @@ let test_load_notes_a_corrupt_db_once_and_leaves_it_untouched () =
 
 let items_of events = Ledger.of_events events
 
+let test_project_skips_a_path_that_is_not_normalized () =
+  Alcotest.(check int)
+    "items" 0
+    (List.length
+       (Ledger.project
+          [
+            discarded ~seq:1 ~dest:"/g/graveyard/0000000000000001/.." ();
+            discarded ~seq:2 ~item:2 ~src:"relative" ();
+          ]))
+
 let test_restorable_scope_tests_the_item_src () =
   let view =
     Ledger.of_events [ discarded ~seq:1 ~src:"/work/proj/dist" ~dest:"/g" () ]
@@ -265,7 +277,7 @@ let test_restorable_scope_tests_the_item_src () =
     Alcotest.(check int)
       name
       (if expected then 1 else 0)
-      (List.length (Ledger.restorable (Under dir) view))
+      (List.length (Ledger.restorable (Under (Test_support.path dir)) view))
   in
   check "parent dir" "/work/proj" true;
   check "src itself" "/work/proj/dist" true;
@@ -297,7 +309,9 @@ let test_resolve_target_prefers_an_id_over_a_path () =
           ]
       in
       match
-        Ledger.resolve_target ~cwd:(Filename.concat dir "proj") items "abcd"
+        Ledger.resolve_target
+          ~cwd:(Test_support.path (Filename.concat dir "proj"))
+          items "abcd"
       with
       | Ids.Unique (Item i) ->
           Alcotest.check ids_t "id match wins" (id 0xabcd1) i.item_id
@@ -317,7 +331,9 @@ let test_resolve_target_treats_an_argument_with_a_slash_as_a_path () =
       List.iter
         (fun arg ->
           match
-            Ledger.resolve_target ~cwd:(Filename.concat dir "proj") items arg
+            Ledger.resolve_target
+              ~cwd:(Test_support.path (Filename.concat dir "proj"))
+              items arg
           with
           | Ids.Unique (Item i) ->
               Alcotest.check ids_t ("path match for " ^ arg) (id 2) i.item_id
@@ -332,7 +348,9 @@ let test_resolve_target_resolves_a_relative_path () =
       let cwd = Filename.concat dir "proj" in
       List.iter
         (fun arg ->
-          match Ledger.resolve_target ~cwd items arg with
+          match
+            Ledger.resolve_target ~cwd:(Test_support.path cwd) items arg
+          with
           | Ids.Unique (Item i) -> Alcotest.check ids_t arg (id 5) i.item_id
           | _ -> Alcotest.failf "%s: expected Unique Item" arg)
         [ "dist"; "./dist"; "dist/"; "../proj/dist"; src_in dir "dist" ])
@@ -350,7 +368,9 @@ let test_resolve_target_picks_the_newest_restorable_copy_of_a_path () =
           ]
       in
       match
-        Ledger.resolve_target ~cwd:(Filename.concat dir "proj") items "dist"
+        Ledger.resolve_target
+          ~cwd:(Test_support.path (Filename.concat dir "proj"))
+          items "dist"
       with
       | Ids.Unique (Item i) ->
           Alcotest.check ids_t "newest restorable" (id 2) i.item_id
@@ -362,7 +382,9 @@ let test_resolve_target_follows_symlinked_parents () =
       let items =
         items_of [ discarded ~seq:1 ~item:5 ~src:(src_in dir "dist") () ]
       in
-      match Ledger.resolve_target ~cwd:dir items "link/dist" with
+      match
+        Ledger.resolve_target ~cwd:(Test_support.path dir) items "link/dist"
+      with
       | Ids.Unique (Item i) -> Alcotest.check ids_t "item" (id 5) i.item_id
       | _ -> Alcotest.fail "expected Unique Item")
 
@@ -375,7 +397,7 @@ let test_resolve_target_is_missing_without_a_restorable_copy () =
       in
       let cwd = Filename.concat dir "proj" in
       let missing arg =
-        match Ledger.resolve_target ~cwd items arg with
+        match Ledger.resolve_target ~cwd:(Test_support.path cwd) items arg with
         | Ids.Missing -> ()
         | _ -> Alcotest.failf "%s: expected Missing" arg
       in
@@ -502,8 +524,8 @@ let project_model (events : Events.t list) =
                  {
                    Ledger.item_id = id;
                    op_id = e.event.op_id;
-                   src;
-                   dest;
+                   src = Test_support.path src;
+                   dest = Test_support.path dest;
                    discarded_at = e.event.ts;
                    argv = e.event.argv;
                    status = latest;
@@ -578,7 +600,10 @@ let resolve_target_finds_every_id_prefix =
             String.starts_with ~prefix (Ids.to_string (snd (target_view t))))
           targets
       in
-      match (Ledger.resolve_target ~cwd:"/work" view prefix, expected) with
+      match
+        ( Ledger.resolve_target ~cwd:(Test_support.path "/work") view prefix,
+          expected )
+      with
       | Ids.Missing, [] -> true
       | Ids.Unique t, [ e ] -> t = e
       | Ids.Ambiguous found, _ :: _ :: _ ->
@@ -607,12 +632,12 @@ let scope_gen =
     oneof
       [
         return Ledger.Everywhere;
-        map (fun dir -> Ledger.Under dir) (oneof_list cwds);
+        map (fun dir -> Ledger.Under (Test_support.path dir)) (oneof_list cwds);
       ])
 
 let print_scope = function
   | Ledger.Everywhere -> "Everywhere"
-  | Under dir -> "Under " ^ dir
+  | Under dir -> "Under " ^ Paths.to_string dir
 
 let next_undo_matches_the_model =
   Test_support.qcheck
@@ -696,6 +721,8 @@ let () =
         [
           Alcotest.test_case "a scope tests the item src" `Quick
             test_restorable_scope_tests_the_item_src;
+          Alcotest.test_case "project skips a path that is not normalized"
+            `Quick test_project_skips_a_path_that_is_not_normalized;
         ] );
       ( "resolve_target",
         [

@@ -169,9 +169,6 @@ let dispatch ctx : Command.t -> _ = function
 
 type mode = Gc_pass | Command_line
 
-(* Gc.maybe_spawn runs ddf with DDF_GC=1 and no arguments. A DDF_GC the user
-   left exported must not turn [ddf PATH] into a silent no-op, so arguments
-   always mean the command line. *)
 let mode (ctx : Ctx.t) argv =
   match (Env.get ctx Env.ddf_gc, argv) with
   | Some "1", [| _ |] -> Gc_pass

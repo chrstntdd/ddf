@@ -1,13 +1,11 @@
-(** Where the log and graveyard live. See the spec's Stores section. *)
-
 type kind = Env  (** from [$DDF_HOME] *) | Global
 
 type t = private {
   kind : kind;
-  root : string;
+  root : Paths.t;
       (** Canonical: two spellings of one directory give the same [root]. *)
   db : string;  (** [root/ddf.db] *)
-  graveyard : string;  (** [root/graveyard] *)
+  graveyard : Paths.t;  (** [root/graveyard] *)
 }
 
 val of_root : kind -> string -> t
@@ -27,6 +25,6 @@ val ensure : t -> (unit, Report.t) result
 (** Creates [root] and [graveyard] when missing, and checks that [graveyard] is
     writable. The [Error] report names the root and suggests [DDF_HOME]. *)
 
-val label : t -> string option
+val label : t -> Paths.t option
 (** [None] for the global store; otherwise the [$DDF_HOME] root. Relative
     display is the caller's job. *)

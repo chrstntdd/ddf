@@ -369,7 +369,9 @@ let guard_cases =
     };
   ]
 
-let resolved w c = Result.get_ok (Paths.resolve_src ~cwd:w.cwd c.arg)
+let resolved w c =
+  Paths.to_string
+    (Result.get_ok (Paths.resolve_src ~cwd:(Test_support.path w.cwd) c.arg))
 
 let guard_refuses c () =
   with_world (fun w ->

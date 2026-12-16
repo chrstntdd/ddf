@@ -8,11 +8,11 @@ type session = {
   force : bool;
 }
 
-let missing_message = Unix.error_message Unix.ENOENT
-
 let append s ~kind ~item_id ~src ~dest ~detail =
   Events.append s.db
-    (Events.make s.ctx ~op_id:s.op_id ~item_id ?src ?dest ?detail kind)
+    (Events.make s.ctx ~op_id:s.op_id ~item_id
+       ?src:(Option.map Paths.to_string src)
+       ?dest ?detail kind)
 
 let record_failure s ~item_id ~src ~detail =
   match
@@ -28,7 +28,7 @@ let record_failure s ~item_id ~src ~detail =
                Text
                  (Printf.sprintf
                     "I could not record this failure in the event log at %s:"
-                    s.store.root);
+                    (Paths.to_string s.store.root));
                Indented [ e ];
              ])
 
@@ -118,12 +118,15 @@ let refusal arg reason =
   Report.make "PROTECTED PATH" (because :: hint)
 
 let move s ~item_id ~arg src =
-  let dir = Filename.concat s.store.graveyard (Ids.to_string item_id) in
-  let dest = Filename.concat dir (Filename.basename src) in
+  let dir =
+    Paths.to_string (Paths.child s.store.graveyard (Ids.to_string item_id))
+  in
+  let path = Paths.to_string src in
+  let dest = Filename.concat dir (Filename.basename path) in
   let attempt =
     try
       Unix.mkdir dir 0o755;
-      Unix.rename src dest;
+      Unix.rename path dest;
       Ok ()
     with Unix.Unix_error (e, _, _) -> Error e
   in
@@ -139,7 +142,8 @@ let move s ~item_id ~arg src =
             Printf.sprintf "moved to %s but the event log write failed: %s" dest
               e
           in
-          fail s ~item_id ~src:(Some src) ~detail (unlogged ~arg ~src ~dest e);
+          fail s ~item_id ~src:(Some src) ~detail
+            (unlogged ~arg ~src:path ~dest e);
           false)
   | Error e ->
       (try Unix.rmdir dir with Unix.Unix_error _ -> ());
@@ -154,22 +158,24 @@ let move s ~item_id ~arg src =
 
 type failure = {
   item_id : Ids.t;
-  src : string option;
+  src : Paths.t option;
   detail : string;
   report : Report.t;
 }
 
-type ready = { arg : string; item_id : Ids.t; src : string }
+type ready = { arg : string; item_id : Ids.t; src : Paths.t }
 
 let preflight s ~first arg : (ready, failure) result =
   let item_id = Ids.generate () in
   let failure ?src ~detail report = Error { item_id; src; detail; report } in
   match Paths.resolve_src ~cwd:s.ctx.cwd arg with
-  | Error message when String.equal message missing_message ->
-      failure ~detail:message (not_found ~first arg)
-  | Error message -> failure ~detail:message (cannot_discard arg message)
-  | Ok src when not (Fs.exists src) ->
-      failure ~src ~detail:missing_message (not_found ~first arg)
+  | Error Unix.ENOENT ->
+      failure ~detail:(Unix.error_message ENOENT) (not_found ~first arg)
+  | Error e ->
+      let message = Unix.error_message e in
+      failure ~detail:message (cannot_discard arg message)
+  | Ok src when not (Fs.exists (Paths.to_string src)) ->
+      failure ~src ~detail:(Unix.error_message ENOENT) (not_found ~first arg)
   | Ok src -> (
       let reason =
         if s.force then None
@@ -192,7 +198,6 @@ let refuse_batch s results =
           record_failure s ~item_id:f.item_id ~src:f.src ~detail:f.detail)
     results
 
-(* Without the log, no prefix is known to be unique, so the whole ID shows. *)
 let short_op_id db op_id =
   match Events.all db with
   | Error _ -> Ids.to_string op_id
@@ -210,10 +215,7 @@ let summary (ctx : Ctx.t) (store : Store.t) ~short ~moved =
   let target =
     match Store.label store with
     | None -> ""
-    | Some root ->
-        " → "
-        ^ Paths.display ~cwd:ctx.cwd
-            (try Unix.realpath root with Unix.Unix_error _ -> root)
+    | Some root -> " → " ^ Paths.display ~cwd:ctx.cwd root
   in
   Printf.sprintf "discarded %d %s%s (op %s) · undo: %s" moved noun target short
     (Command.to_shell (Undo { targets = [ short ] }))

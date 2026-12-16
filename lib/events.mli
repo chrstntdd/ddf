@@ -1,6 +1,3 @@
-(** The append-only event log in a store's [ddf.db]. Rows are never updated or
-    deleted. See the spec's Event log section for the schema. *)
-
 type kind =
   | Discarded
   | Discard_failed
@@ -29,7 +26,6 @@ type draft = {
   argv : string;
   detail : string option;
 }
-(** An event before it is written. *)
 
 val make :
   Ctx.t ->
@@ -64,9 +60,13 @@ val with_db : string -> (db -> 'a) -> ('a, string) result
 val append : db -> draft -> (unit, string) result
 
 val append_if_latest :
-  db -> latest_seq:int -> draft -> ([ `Appended | `Superseded ], string) result
-(** Appends the draft only while [latest_seq] is still the newest [seq] among
-    the events of the draft's item. [`Superseded] when another event for the
+  db ->
+  item_id:Ids.t ->
+  latest_seq:int ->
+  draft ->
+  ([ `Appended | `Superseded ], string) result
+(** Appends the draft for [item_id] only while [latest_seq] is still the newest
+    [seq] among that item's events. [`Superseded] when another event for the
     item was written since, and nothing is appended. *)
 
 val all : db -> (t list, string) result

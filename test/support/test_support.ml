@@ -47,6 +47,11 @@ let contains ~sub s =
 let prose lines = String.concat " " (List.filter (( <> ) "") lines)
 let headers lines = List.filter (String.starts_with ~prefix:"-- ") lines
 
+let path s =
+  match Ddf.Paths.of_string s with
+  | Some p -> p
+  | None -> invalid_arg ("not an absolute normalized path: " ^ s)
+
 let ctx ?(env = []) ?(now = 1_700_000_000.) ?(stdin_tty = false)
     ?(stdout_tty = false) ?(input = []) ?(argv = [ "ddf" ])
     ?(self_exe = "/nonexistent/ddf") ~cwd ~home () =
@@ -64,7 +69,7 @@ let ctx ?(env = []) ?(now = 1_700_000_000.) ?(stdin_tty = false)
     Buffer.add_char buf '\n'
   in
   ( {
-      Ddf.Ctx.cwd;
+      Ddf.Ctx.cwd = path cwd;
       home;
       getenv = (fun k -> List.assoc_opt k env);
       now = (fun () -> now);

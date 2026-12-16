@@ -108,7 +108,6 @@ let section = Str.regexp {|^  \([A-Z][A-Z ]*\)$|}
 let flag_line = Str.regexp {|^         \(-\([a-z]\), \)?--\([a-z-]+\)|}
 let doc_line = Str.regexp {|^             \(.*\)$|}
 
-(* help.t is the help the binary prints: cram fails until it matches. *)
 let flags_in_help lines =
   let finish = function
     | Some (f, doc) -> [ { f with doc = String.concat " " (List.rev doc) } ]
@@ -193,7 +192,6 @@ let code_lines path =
   in
   go false [] (In_channel.with_open_bin path In_channel.input_lines)
 
-(* Splits like sh: quotes group, and $(...) stays one word. *)
 let shell_words line =
   let n = String.length line in
   let words = ref [] and word = Buffer.create 16 and started = ref false in

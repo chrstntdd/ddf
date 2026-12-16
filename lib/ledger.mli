@@ -1,13 +1,10 @@
-(** Item state derived from the event logs. See the spec's Derived item status
-    and Identifiers sections. *)
-
 type status = Restorable | Restored | Expired | Purged
 
 type item = {
   item_id : Ids.t;
   op_id : Ids.t;
-  src : string;
-  dest : string;
+  src : Paths.t;
+  dest : Paths.t;
   discarded_at : float;
   argv : string;  (** command line of the discard *)
   status : status;
@@ -32,7 +29,7 @@ type view
     only through a [scope], so none acts on the whole store by accident. *)
 
 type scope =
-  | Under of string  (** items whose [src] is this directory or inside it *)
+  | Under of Paths.t  (** items whose [src] is this directory or inside it *)
   | Everywhere
 
 val load : Ctx.t -> Store.t -> view
@@ -69,7 +66,7 @@ val short : view -> Ids.t -> string
 
 type target = Op of op | Item of item
 
-val resolve_target : cwd:string -> view -> string -> target Ids.lookup
+val resolve_target : cwd:Paths.t -> view -> string -> target Ids.lookup
 (** First tries the argument as an ID prefix over ops and items of any status.
     An op and an item never share an ID, so a prefix matching both kinds is
     [Ambiguous]. An argument that contains [/], or is [.] or [..], is never an

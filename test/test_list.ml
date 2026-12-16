@@ -18,7 +18,7 @@ let store_of fx = Store.of_root Store.Env fx.root
 
 let append fx kind ~op ~item ?src ?dest ?(ts = now) ?(argv = "ddf x") () =
   let store = store_of fx in
-  T.mkdir_p store.root;
+  T.mkdir_p (Ddf.Paths.to_string store.root);
   ok
     (Events.with_db store.db (fun db ->
          ok
@@ -40,7 +40,7 @@ type node = File | Dir
 let discard fx ~ts ~argv ~op ~item ~src node =
   let dest =
     Filename.concat
-      (Filename.concat (store_of fx).graveyard item)
+      (Filename.concat (Paths.to_string (store_of fx).graveyard) item)
       (Filename.basename src)
   in
   (match node with File -> T.write_file dest "x" | Dir -> T.mkdir_p dest);

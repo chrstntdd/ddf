@@ -4,14 +4,14 @@ open Test_support
 let check_s = Alcotest.(check string)
 
 let ok = function
-  | Ok s -> s
-  | Error e -> Alcotest.failf "unexpected error: %s" e
+  | Ok s -> Paths.to_string s
+  | Error e -> Alcotest.failf "unexpected error: %s" (Unix.error_message e)
 
 let resolve_relative_and_symlinked_parent () =
   with_tmp_dir @@ fun root ->
   mkdir_p (Filename.concat root "real/sub");
   Unix.symlink (Filename.concat root "real") (Filename.concat root "alias");
-  let cwd = Filename.concat root "alias" in
+  let cwd = path (Filename.concat root "alias") in
   check_s "parent resolved through symlink"
     (Filename.concat root "real/sub")
     (ok (Paths.resolve_src ~cwd "sub/"));
@@ -20,7 +20,7 @@ let resolve_relative_and_symlinked_parent () =
     (ok (Paths.resolve_src ~cwd "missing"));
   check_s ".. resolved physically, not through the alias"
     (Filename.concat root "real")
-    (ok (Paths.resolve_src ~cwd:(Filename.concat root "alias/sub") ".."))
+    (ok (Paths.resolve_src ~cwd:(path (Filename.concat root "alias/sub")) ".."))
 
 let resolve_keeps_final_symlink () =
   with_tmp_dir @@ fun root ->
@@ -28,25 +28,29 @@ let resolve_keeps_final_symlink () =
   Unix.symlink (Filename.concat root "target") (Filename.concat root "link");
   check_s "link/ is the link, not the target"
     (Filename.concat root "link")
-    (ok (Paths.resolve_src ~cwd:root "link/"))
+    (ok (Paths.resolve_src ~cwd:(path root) "link/"))
 
 let resolve_missing_parent () =
   with_tmp_dir @@ fun root ->
-  match Paths.resolve_src ~cwd:root "nope/child" with
+  match Paths.resolve_src ~cwd:(path root) "nope/child" with
   | Error _ -> ()
-  | Ok p -> Alcotest.failf "expected an error, got %s" p
+  | Ok p -> Alcotest.failf "expected an error, got %s" (Paths.to_string p)
 
 let resolve_lenient_keeps_missing_components () =
   with_tmp_dir @@ fun root ->
   mkdir_p (Filename.concat root "real");
   Unix.symlink (Filename.concat root "real") (Filename.concat root "alias");
-  let cwd = Filename.concat root "alias" in
+  let cwd = path (Filename.concat root "alias") in
+  let lenient arg = Paths.to_string (Paths.resolve_lenient ~cwd arg) in
   check_s "existing ancestor resolved, missing parts kept"
     (Filename.concat root "real/gone/deeper/file")
-    (Paths.resolve_lenient ~cwd "gone/deeper/file/");
+    (lenient "gone/deeper/file/");
+  check_s "dot components in the missing part are applied"
+    (Filename.concat root "real/kept")
+    (lenient "gone/./deeper/../../kept/.");
   check_s "same as resolve_src when the parent exists"
     (ok (Paths.resolve_src ~cwd "file"))
-    (Paths.resolve_lenient ~cwd "file")
+    (lenient "file")
 
 module G = QCheck2.Gen
 
@@ -83,17 +87,36 @@ let print_pair (a, b) = Printf.sprintf "%s %s" a b
 
 let is_under_compares_whole_components =
   Test_support.qcheck "is_under means root's components prefix the path's"
-    (G.pair absolute absolute) ~print:print_pair (fun (root, path) ->
-      Paths.is_under ~root path = is_prefix (segments root) (segments path))
+    (G.pair absolute absolute) ~print:print_pair (fun (root, p) ->
+      Paths.is_under ~root:(path root) (path p)
+      = is_prefix (segments root) (segments p))
 
 let display_is_relative_exactly_under_cwd =
   Test_support.qcheck "display is cwd-relative under cwd, absolute elsewhere"
-    (G.pair absolute absolute) ~print:print_pair (fun (cwd, path) ->
-      let d = Paths.display ~cwd path in
-      if Paths.is_under ~root:cwd path then
-        d = "." = (path = cwd)
-        && (d = "." || (Filename.is_relative d && Filename.concat cwd d = path))
-      else d = path)
+    (G.pair absolute absolute) ~print:print_pair (fun (cwd, p) ->
+      let d = Paths.display ~cwd:(path cwd) (path p) in
+      if Paths.is_under ~root:(path cwd) (path p) then
+        d = "." = (p = cwd)
+        && (d = "." || (Filename.is_relative d && Filename.concat cwd d = p))
+      else d = p)
+
+let any_path =
+  G.(
+    map
+      (fun segs -> String.concat "/" segs)
+      (list_size (int_range 0 4) (oneof_list [ ""; "."; ".."; "a"; "b" ])))
+
+let of_string_accepts_only_normalized_absolute_paths =
+  Test_support.qcheck "of_string accepts exactly the normalized absolute paths"
+    any_path ~print:(Printf.sprintf "%S") (fun s ->
+      let normalized =
+        s = "/"
+        || String.starts_with ~prefix:"/" s
+           && List.for_all
+                (fun c -> not (List.mem c [ ""; "."; ".." ]))
+                (List.tl (String.split_on_char '/' s))
+      in
+      Option.is_some (Paths.of_string s) = normalized)
 
 let () =
   Alcotest.run "Paths"
@@ -111,5 +134,6 @@ let () =
             resolve_lenient_keeps_missing_components;
           is_under_compares_whole_components;
           display_is_relative_exactly_under_cwd;
+          of_string_accepts_only_normalized_absolute_paths;
         ] );
     ]

@@ -17,7 +17,7 @@ let check_exists label expected path =
   Alcotest.(check bool) label expected (Ts.exists path)
 
 let record (store : Store.t) drafts =
-  Ts.mkdir_p store.root;
+  Ts.mkdir_p (Ddf.Paths.to_string store.root);
   ok
     (Events.with_db store.db (fun db ->
          List.iter (fun d -> ok (Events.append db d)) drafts))
@@ -46,7 +46,7 @@ let draft ~op ?item ?src ?dest ?detail ~ts kind : Events.draft =
 type planted = { dir : string; src : string }
 
 let plant ?(ts = now0) ?src (store : Store.t) ~op ~item =
-  let dir = Filename.concat store.graveyard item in
+  let dir = Filename.concat (Ddf.Paths.to_string store.graveyard) item in
   let dest = Filename.concat dir "payload" in
   Ts.write_file (Filename.concat dest "a.txt") "a";
   Ts.write_file (Filename.concat dest "sub/b.txt") "b";
@@ -57,7 +57,7 @@ let plant ?(ts = now0) ?src (store : Store.t) ~op ~item =
 let with_env f =
   Ts.with_tmp_dir (fun dir ->
       let store = Store.of_root Store.Env (Filename.concat dir "store") in
-      Ts.mkdir_p store.graveyard;
+      Ts.mkdir_p (Ddf.Paths.to_string store.graveyard);
       f dir store)
 
 let run ?(now = now0) ?(tty = false) ?(input = []) ?(yes = false)
@@ -69,7 +69,7 @@ let run ?(now = now0) ?(tty = false) ?(input = []) ?(yes = false)
   let code = Cmd_purge.run ctx ~yes ~anywhere targets in
   (code, Ts.lines io.out, Ts.lines io.err)
 
-let env_of (store : Store.t) = [ ("DDF_HOME", store.root) ]
+let env_of (store : Store.t) = [ ("DDF_HOME", Ddf.Paths.to_string store.root) ]
 let string_list = Alcotest.(list string)
 
 let contains haystack needle =
@@ -163,7 +163,7 @@ let yes_purges_restorable_items_under_cwd_then_anywhere () =
   Ts.with_tmp_dir (fun dir ->
       let work = Filename.concat dir "work" in
       let global = Store.of_root Store.Global (Filename.concat dir "xdg/ddf") in
-      Ts.mkdir_p global.graveyard;
+      Ts.mkdir_p (Paths.to_string global.graveyard);
       let here =
         plant global ~op:ids_a ~item:item_1 ~src:(work ^ "/in-scope")
       in

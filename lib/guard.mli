@@ -1,5 +1,3 @@
-(** Paths ddf refuses to discard without [-f]. See the spec's Guard table. *)
-
 type reason =
   | Root
   | Home
@@ -9,11 +7,8 @@ type reason =
   | Store_dir
 
 val check :
-  home:string -> cwd:string -> store:Store.t -> string -> reason option
-(** [path] is already resolved by [Paths.resolve_src]; [cwd] is a realpath.
-    Probes the filesystem for a [.git] entry. Returns the first matching reason
+  home:string -> cwd:Paths.t -> store:Store.t -> Paths.t -> reason option
+(** Probes the filesystem for a [.git] entry. Returns the first matching reason
     in the order of the type. *)
 
 val describe : reason -> string
-(** The reason text from the spec, for example ["it is a git repository root"].
-*)

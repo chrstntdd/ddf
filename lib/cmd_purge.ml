@@ -94,7 +94,7 @@ let confirmation_needed ~anywhere targets =
 let nothing_to_purge (ctx : Ctx.t) ~anywhere =
   ctx.err
     (if anywhere then "nothing to purge"
-     else Printf.sprintf "nothing to purge under %s" ctx.cwd)
+     else Printf.sprintf "nothing to purge under %s" (Paths.to_string ctx.cwd))
 
 let run (ctx : Ctx.t) ~yes ~anywhere targets : Ctx.Exit_code.outcome =
   let store = Store.resolve ctx in

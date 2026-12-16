@@ -16,7 +16,6 @@ let of_string s =
 
 let to_string t = t
 let equal = String.equal
-let compare = String.compare
 
 module Table = Hashtbl.Make (struct
   type nonrec t = t
@@ -55,8 +54,6 @@ let find_prefix id_of values prefix =
 let prefix_for id ~longest_shared =
   String.sub id 0 (min (String.length id) (max min_prefix (longest_shared + 1)))
 
-(* In sorted order, the ID that shares the longest prefix with [id] is one of
-   its neighbours, so one sort gives every ID its short form. *)
 let shortener all =
   let sorted = Array.of_list (List.sort_uniq String.compare all) in
   let n = Array.length sorted in

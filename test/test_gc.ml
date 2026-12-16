@@ -25,11 +25,14 @@ let op_id k = id (0x1000 + k)
 let with_store f =
   Ts.with_tmp_dir (fun dir ->
       let store = Store.of_root Store.Env (Filename.concat dir "store") in
-      Ts.mkdir_p store.graveyard;
+      Ts.mkdir_p (Ddf.Paths.to_string store.graveyard);
       f dir store)
 
 let ctx_for ?(now = now0) dir (store : Store.t) =
-  fst (Ts.ctx ~env:[ ("DDF_HOME", store.root) ] ~now ~cwd:dir ~home:dir ())
+  fst
+    (Ts.ctx
+       ~env:[ ("DDF_HOME", Ddf.Paths.to_string store.root) ]
+       ~now ~cwd:dir ~home:dir ())
 
 let events (store : Store.t) = ok (Events.read store.db)
 
@@ -55,7 +58,7 @@ let draft ?(op = 1) ?item ?src ?dest ?detail ~ts kind : Events.draft =
   }
 
 let item_dir (store : Store.t) n =
-  Filename.concat store.graveyard (Ids.to_string (id n))
+  Filename.concat (Ddf.Paths.to_string store.graveyard) (Ids.to_string (id n))
 
 let plant ?(op = 1) ?(name = "payload") ~ts store n =
   let dest = Filename.concat (item_dir store n) name in
@@ -68,8 +71,8 @@ let item_record ~dest n : Ledger.item =
   {
     item_id = id n;
     op_id = op_id 1;
-    src = "/work/payload";
-    dest;
+    src = Ts.path "/work/payload";
+    dest = Ts.path dest;
     discarded_at = now0;
     argv = "ddf x";
     status = Restorable;
@@ -181,15 +184,18 @@ let dest_outside_the_graveyard_is_refused () =
             String.concat "/" [ graveyard_dir 1; ".."; ".."; "outside" ] );
           ("a nested path", Filename.concat own_dest "sub");
           ("a trailing slash", own_dest ^ "/");
-          ("the graveyard", store.graveyard);
+          ("the graveyard", Ddf.Paths.to_string store.graveyard);
         ]
       in
       let ctx = ctx_for ~now:after_retention dir store in
       List.iter
         (fun (label, dest) ->
-          match Gc.purge_items ctx store [ item_record ~dest 1 ] with
-          | [ (_, Error _) ] -> ()
-          | _ -> Alcotest.failf "%s: expected a refusal" label)
+          match Ddf.Paths.of_string dest with
+          | None -> ()
+          | Some _ -> (
+              match Gc.purge_items ctx store [ item_record ~dest 1 ] with
+              | [ (_, Error _) ] -> ()
+              | _ -> Alcotest.failf "%s: expected a refusal" label))
         crafted;
       check_exists "outside file kept" true victim;
       check_exists "outside tree kept" true
@@ -275,7 +281,9 @@ let purge_items_creates_a_private_purging_directory () =
       let dest = plant ~ts:now0 store 1 in
       let ctx = ctx_for dir store in
       ignore (Gc.purge_items ctx store [ item_record ~dest 1 ]);
-      let purging = Filename.concat store.graveyard ".purging" in
+      let purging =
+        Filename.concat (Ddf.Paths.to_string store.graveyard) ".purging"
+      in
       Alcotest.(check int)
         "mode 0700" 0o700
         ((Unix.lstat purging).st_perm land 0o777);
@@ -295,7 +303,9 @@ let leftover_purging_tree_is_deleted_by_the_next_pass () =
       let outside = plant_outside dir in
       let dest = plant ~ts:now0 store 1 in
       record store [ draft ~item:1 ~src:"/work/payload" ~dest ~ts:now0 Purged ];
-      let purging = Filename.concat store.graveyard ".purging" in
+      let purging =
+        Filename.concat (Ddf.Paths.to_string store.graveyard) ".purging"
+      in
       Ts.mkdir_p purging;
       let claimed = Filename.concat purging (Ids.to_string (id 1)) in
       Unix.rename (item_dir store 1) claimed;
@@ -312,7 +322,8 @@ let leftover_purging_tree_is_deleted_by_the_next_pass () =
 let purging_directory_that_is_a_symlink_is_never_followed () =
   with_store (fun dir store ->
       let outside = plant_outside dir in
-      Unix.symlink outside (Filename.concat store.graveyard ".purging");
+      Unix.symlink outside
+        (Filename.concat (Ddf.Paths.to_string store.graveyard) ".purging");
       let dest = plant ~ts:now0 store 1 in
       let ctx = ctx_for ~now:after_retention dir store in
       (match Gc.purge_items ctx store [ item_record ~dest 1 ] with
@@ -375,7 +386,7 @@ let fresh_orphan_is_kept () =
 let entries_that_are_not_orphans_are_kept_however_old () =
   with_store (fun dir store ->
       let keep rel =
-        let path = Filename.concat store.graveyard rel in
+        let path = Filename.concat (Ddf.Paths.to_string store.graveyard) rel in
         Ts.write_file (Filename.concat path "file.txt") "keep";
         path
       in
@@ -452,7 +463,7 @@ let missing_graveyard_is_a_quiet_no_op () =
       let store = Store.of_root Store.Env (Filename.concat dir "never-used") in
       let ctx = ctx_for dir store in
       Alcotest.check result_t "nothing purged" (Ok 0) (Gc.run_expired ctx store);
-      check_exists "store not created" false store.root)
+      check_exists "store not created" false (Ddf.Paths.to_string store.root))
 
 let with_lock_holder lock_path f =
   let in_r, in_w = Unix.pipe ~cloexec:true () in
@@ -484,7 +495,9 @@ let with_lock_holder lock_path f =
 let pass_returns_at_once_while_another_process_holds_the_lock () =
   with_store (fun dir store ->
       ignore (plant ~ts:now0 store 1);
-      let lock = Filename.concat store.graveyard ".gc.lock" in
+      let lock =
+        Filename.concat (Ddf.Paths.to_string store.graveyard) ".gc.lock"
+      in
       let ctx = ctx_for ~now:after_retention dir store in
       with_lock_holder lock (fun release ->
           Alcotest.check result_t "locked out" (Ok 0) (Gc.run_expired ctx store);
@@ -520,13 +533,13 @@ let wait_for path =
 
 let spawn_store dir name =
   let store = Store.of_root Store.Env (Filename.concat dir name) in
-  Ts.mkdir_p store.root;
+  Ts.mkdir_p (Ddf.Paths.to_string store.root);
   store
 
 let spawn_ctx dir store ~self_exe =
   fst
     (Ts.ctx
-       ~env:[ ("DDF_HOME", store.Store.root) ]
+       ~env:[ ("DDF_HOME", Paths.to_string store.Store.root) ]
        ~now:now0 ~cwd:dir ~home:dir ~self_exe ())
 
 let spawn_runs_self_exe_with_ddf_gc_and_the_store_as_ddf_home () =
@@ -543,11 +556,14 @@ let spawn_runs_self_exe_with_ddf_gc_and_the_store_as_ddf_home () =
           List.iter
             (fun store ->
               Gc.maybe_spawn (spawn_ctx dir store ~self_exe:script) store;
-              let marker = Filename.concat store.Store.root "marker" in
+              let marker =
+                Filename.concat (Paths.to_string store.Store.root) "marker"
+              in
               check_bool "marker written" true (wait_for marker);
               Alcotest.(check string)
                 "no arguments, DDF_GC, DDF_HOME, and / as the working directory"
-                (String.concat "\n" [ "0"; "1"; store.root; "/"; "" ])
+                (String.concat "\n"
+                   [ "0"; "1"; Ddf.Paths.to_string store.root; "/"; "" ])
                 (Ts.read_file marker))
             [ fresh; stale ]))
 
@@ -559,10 +575,10 @@ let spawn_is_skipped_after_a_recent_gc_ran () =
       Gc.maybe_spawn (spawn_ctx dir recent ~self_exe:script) recent;
       Gc.maybe_spawn (spawn_ctx dir due ~self_exe:script) due;
       check_bool "control store spawned" true
-        (wait_for (Filename.concat due.root "marker"));
+        (wait_for (Filename.concat (Paths.to_string due.root) "marker"));
       Unix.sleepf 0.3;
       check_exists "recent store did not spawn" false
-        (Filename.concat recent.root "marker"))
+        (Filename.concat (Paths.to_string recent.root) "marker"))
 
 let spawn_reaps_its_child_and_survives_a_missing_executable () =
   Ts.with_tmp_dir (fun dir ->
@@ -581,7 +597,7 @@ let main_with_ddf_gc_and_no_arguments_runs_one_silent_pass () =
       ignore (plant ~ts:now0 store 1);
       let ctx, io =
         Ts.ctx
-          ~env:[ ("DDF_HOME", store.root); ("DDF_GC", "1") ]
+          ~env:[ ("DDF_HOME", Ddf.Paths.to_string store.root); ("DDF_GC", "1") ]
           ~now:after_retention ~cwd:dir ~home:dir ()
       in
       Alcotest.(check int) "exit 0" 0 (Cli.main ctx [| "ddf" |]);

@@ -210,11 +210,11 @@ let test_append_if_latest_skips_a_superseded_item () =
           in
           Alcotest.check outcome_t "a stale seq is superseded" `Superseded
             (ok
-               (Events.append_if_latest db ~latest_seq:1
+               (Events.append_if_latest db ~item_id:(id 7) ~latest_seq:1
                   (on_item Observed_expired)));
           Alcotest.check outcome_t "the current seq appends" `Appended
             (ok
-               (Events.append_if_latest db ~latest_seq:2
+               (Events.append_if_latest db ~item_id:(id 7) ~latest_seq:2
                   (on_item Observed_expired)));
           Alcotest.(check (list kind_t))
             "kinds"

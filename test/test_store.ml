@@ -5,7 +5,7 @@ let store_t =
   let kind_name = function Store.Env -> "Env" | Global -> "Global" in
   Alcotest.testable
     (fun ppf (s : Store.t) ->
-      Format.fprintf ppf "%s %s" (kind_name s.kind) s.root)
+      Format.fprintf ppf "%s %s" (kind_name s.kind) (Ddf.Paths.to_string s.root))
     ( = )
 
 let uname_is_darwin () =
@@ -32,7 +32,9 @@ let default_global ~home =
 let test_of_root_derives_db_and_graveyard () =
   let s = Store.of_root Env "/a/store" in
   Alcotest.(check string) "db" "/a/store/ddf.db" s.db;
-  Alcotest.(check string) "graveyard" "/a/store/graveyard" s.graveyard
+  Alcotest.(check string)
+    "graveyard" "/a/store/graveyard"
+    (Ddf.Paths.to_string s.graveyard)
 
 let test_resolve_prefers_ddf_home_over_global () =
   with_world (fun ~tmp ~home ~work ->
@@ -108,14 +110,16 @@ let test_ensure_creates_root_and_graveyard () =
       expect_ok (Store.ensure store);
       Alcotest.(check bool)
         "graveyard dir" true
-        (Sys.is_directory store.graveyard);
+        (Sys.is_directory (Ddf.Paths.to_string store.graveyard));
       Alcotest.(check bool) "db not created" false (T.exists store.db))
 
 let test_ensure_is_idempotent () =
   with_world (fun ~tmp ~home:_ ~work:_ ->
       let store = Store.of_root Env (Filename.concat tmp "store") in
       expect_ok (Store.ensure store);
-      let kept = Filename.concat store.graveyard "abc/file" in
+      let kept =
+        Filename.concat (Ddf.Paths.to_string store.graveyard) "abc/file"
+      in
       T.write_file kept "data";
       expect_ok (Store.ensure store);
       Alcotest.(check string) "item kept" "data" (T.read_file kept))
@@ -166,7 +170,9 @@ let test_ensure_reports_a_root_that_is_a_file () =
 
 let test_label () =
   let check name expected store =
-    Alcotest.(check (option string)) name expected (Store.label store)
+    Alcotest.(check (option string))
+      name expected
+      (Option.map Paths.to_string (Store.label store))
   in
   check "global" None (Store.of_root Global "/g/ddf");
   check "env" (Some "/e") (Store.of_root Env "/e")

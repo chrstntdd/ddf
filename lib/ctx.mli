@@ -3,19 +3,16 @@
 
 module Exit_code : sig
   type t = [ `Ok | `Failed | `Usage ]
-
   type outcome = [ `Ok | `Failed ]
-  (** What a command returns. [`Usage] comes only from argument parsing. *)
 
   val to_int : [< t ] -> int
   (** [`Ok] is 0, [`Failed] is 1, [`Usage] is 2. *)
 
   val doc : t -> string
-  (** When ddf exits with this code, as [--help] shows it. *)
 end
 
 type t = {
-  cwd : string;  (** [realpath] of the working directory *)
+  cwd : Paths.t;  (** [realpath] of the working directory *)
   home : string;
   getenv : string -> string option;
   now : unit -> float;  (** unix seconds *)
@@ -36,5 +33,3 @@ type startup_error =
   | Home_not_set  (** [HOME] is unset or empty *)
 
 val of_process : unit -> (t, startup_error) result
-(** The real process. Fails when the working directory cannot be resolved, for
-    example because it was deleted, or when [HOME] is unset or empty. *)

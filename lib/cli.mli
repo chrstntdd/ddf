@@ -1,5 +1,3 @@
-(** Command-line parsing and dispatch. *)
-
 val parse : string array -> (Command.t, Ctx.Exit_code.t) result
 (** Parses a full [argv], program name first. Subcommand names match exactly:
     [ddf pur] is [Discard] of ["pur"]. [Error code] when parsing ends without a

@@ -31,9 +31,6 @@ let expiry ~now ~expires_at =
       (Printf.sprintf "%dd %dh" (whole day left)
          (whole hour (Float.rem left day)))
 
-let expires_in ~now ~expires_at =
-  match expiry ~now ~expires_at with Expired -> "expired" | Remaining r -> r
-
 let list ~now ~cwd ~retention ~short ~is_dir (ops : Ledger.op list) =
   let header (op : Ledger.op) =
     let expiry =

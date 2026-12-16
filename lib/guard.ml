@@ -24,28 +24,35 @@ let home_toplevel_names =
     ".local";
   ]
 
-let real path = try Unix.realpath path with Unix.Unix_error _ -> path
-let spellings path = List.sort_uniq String.compare [ path; real path ]
+let spellings path =
+  let real =
+    match Paths.realpath path with
+    | real -> [ real ]
+    | exception Unix.Unix_error _ -> []
+  in
+  Option.to_list (Paths.of_string (Paths.strip_trailing_slashes path)) @ real
 
 let check ~home ~cwd ~(store : Store.t) path =
   let homes = spellings home in
-  let store_roots = spellings store.root in
+  let store_roots = spellings (Paths.to_string store.root) in
   let under root candidate = Paths.is_under ~root candidate in
   let rules =
     [
-      (Root, fun () -> String.equal path "/");
-      (Home, fun () -> List.exists (String.equal path) homes);
+      (Root, fun () -> Paths.equal path Paths.root);
+      (Home, fun () -> List.exists (Paths.equal path) homes);
       (Cwd_or_ancestor, fun () -> under path cwd);
       ( Home_toplevel,
         fun () ->
           List.exists
             (fun home ->
               List.exists
-                (fun name -> String.equal path (Filename.concat home name))
+                (fun name -> Paths.equal path (Paths.child home name))
                 home_toplevel_names)
             homes );
       ( Git_root,
-        fun () -> Fs.is_dir path && Fs.exists (Filename.concat path ".git") );
+        fun () ->
+          let path = Paths.to_string path in
+          Fs.is_dir path && Fs.exists (Filename.concat path ".git") );
       ( Store_dir,
         fun () -> List.exists (fun root -> under root path) store_roots );
     ]

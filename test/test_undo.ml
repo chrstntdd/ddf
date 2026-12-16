@@ -9,12 +9,12 @@ let strings = Alcotest.(list string)
 type payload = File of string | Dir of (string * string) list
 
 let write_event (store : Store.t) (draft : Events.draft) =
-  T.mkdir_p store.root;
+  T.mkdir_p (Ddf.Paths.to_string store.root);
   ok (Events.with_db store.db (fun db -> ok (Events.append db draft)))
 
 let discard ?(ts = now -. 60.) ?(argv = "ddf x") ~root ~op ~item ~src payload =
   let store = Store.of_root Store.Env root in
-  let item_dir = Filename.concat store.graveyard item in
+  let item_dir = Filename.concat (Ddf.Paths.to_string store.graveyard) item in
   let dest = Filename.concat item_dir (Filename.basename src) in
   T.mkdir_p item_dir;
   (match payload with

@@ -15,7 +15,7 @@ module Exit_code = struct
 end
 
 type t = {
-  cwd : string;
+  cwd : Paths.t;
   home : string;
   getenv : string -> string option;
   now : unit -> float;
@@ -35,12 +35,13 @@ let command_line t =
 
 let self_exe ~cwd =
   let exe = Sys.executable_name in
-  if Filename.is_relative exe then Filename.concat cwd exe else exe
+  if Filename.is_relative exe then Filename.concat (Paths.to_string cwd) exe
+  else exe
 
 type startup_error = No_working_directory of string | Home_not_set
 
 let working_directory () =
-  match Unix.realpath (Sys.getcwd ()) with
+  match Paths.realpath (Sys.getcwd ()) with
   | cwd -> Ok cwd
   | exception Sys_error message -> Error (No_working_directory message)
   | exception Unix.Unix_error (e, _, _) ->

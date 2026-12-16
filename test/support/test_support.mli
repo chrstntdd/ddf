@@ -1,5 +1,3 @@
-(** Shared helpers for the test executables. *)
-
 val with_tmp_dir : (string -> 'a) -> 'a
 (** Runs the function with a fresh directory (a realpath) and removes the
     directory afterward, also when the function raises. *)
@@ -16,6 +14,9 @@ val read_file : string -> string
 
 val exists : string -> bool
 (** [lstat]-based, so a dangling symlink exists. *)
+
+val path : string -> Ddf.Paths.t
+(** Raises [Invalid_argument] unless the string is absolute and normalized. *)
 
 type io = { out : Buffer.t; err : Buffer.t }
 
@@ -57,4 +58,3 @@ val qcheck :
   ?print:('a -> string) ->
   ('a -> bool) ->
   unit Alcotest.test_case
-(** A QCheck property as an Alcotest case. *)

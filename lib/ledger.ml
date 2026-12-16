@@ -5,8 +5,8 @@ type status = Restorable | Restored | Expired | Purged
 type item = {
   item_id : Ids.t;
   op_id : Ids.t;
-  src : string;
-  dest : string;
+  src : Paths.t;
+  dest : Paths.t;
   discarded_at : float;
   argv : string;
   status : status;
@@ -33,10 +33,13 @@ let status_of_kind : Events.kind -> status option = function
   | Observed_expired -> Some Expired
   | Discard_failed | Gc_ran -> None
 
-type discard = { seq : int; event : Events.draft; src : string; dest : string }
+type discard = {
+  seq : int;
+  event : Events.draft;
+  src : Paths.t;
+  dest : Paths.t;
+}
 
-(* What the log says about one item so far. [latest] is the newest event that
-   sets a status; an item exists only once a [Discarded] event names it. *)
 type entry = { first_discard : discard option; latest : int * status }
 
 let note entries (e : Events.t) =
@@ -51,8 +54,11 @@ let note entries (e : Events.t) =
       in
       let discard =
         match e.event with
-        | { kind = Discarded; src = Some src; dest = Some dest; _ } ->
-            Some { seq = e.seq; event = e.event; src; dest }
+        | { kind = Discarded; src = Some src; dest = Some dest; _ } -> (
+            match (Paths.of_string src, Paths.of_string dest) with
+            | Some src, Some dest ->
+                Some { seq = e.seq; event = e.event; src; dest }
+            | _ -> None)
         | _ -> None
       in
       let first_discard =
@@ -63,7 +69,8 @@ let note entries (e : Events.t) =
       in
       Ids.Table.replace entries id { first_discard; latest }
 
-(* Items newest first, each with the [seq] of its latest status event. *)
+type projected = { item : item; latest_seq : int }
+
 let project_with_latest events =
   let entries = Ids.Table.create 64 in
   List.iter (note entries) events;
@@ -73,25 +80,28 @@ let project_with_latest events =
       | { first_discard = None; _ } -> acc
       | { first_discard = Some d; latest = latest_seq, status } ->
           ( d.seq,
-            ( {
-                item_id;
-                op_id = d.event.op_id;
-                src = d.src;
-                dest = d.dest;
-                discarded_at = d.event.ts;
-                argv = d.event.argv;
-                status;
-              },
-              latest_seq ) )
+            {
+              item =
+                {
+                  item_id;
+                  op_id = d.event.op_id;
+                  src = d.src;
+                  dest = d.dest;
+                  discarded_at = d.event.ts;
+                  argv = d.event.argv;
+                  status;
+                };
+              latest_seq;
+            } )
           :: acc)
     entries []
-  |> List.sort (fun (seq_a, ((a : item), _)) (seq_b, ((b : item), _)) ->
+  |> List.sort (fun (seq_a, { item = a; _ }) (seq_b, { item = b; _ }) ->
          match Float.compare b.discarded_at a.discarded_at with
          | 0 -> Int.compare seq_b seq_a
          | c -> c)
   |> List.map snd
 
-let project events = List.map fst (project_with_latest events)
+let project events = List.map (fun p -> p.item) (project_with_latest events)
 
 let dest_missing dest =
   match Unix.lstat dest with
@@ -100,14 +110,16 @@ let dest_missing dest =
   | exception Unix.Unix_error _ -> false
 
 let expiry_event ctx (item : item) =
-  Events.make ctx ~op_id:item.op_id ~item_id:item.item_id ~src:item.src
-    ~dest:item.dest Observed_expired
+  Events.make ctx ~op_id:item.op_id ~src:(Paths.to_string item.src)
+    ~dest:(Paths.to_string item.dest)
+    Observed_expired
 
-(* Another process may restore or purge the item between the read and this
-   write, so the note lands only if no newer event for the item exists. *)
-let check_restorable ctx (store : Store.t) db ((item : item), latest_seq) =
-  if is_restorable item && dest_missing item.dest then (
-    (match Events.append_if_latest db ~latest_seq (expiry_event ctx item) with
+let check_restorable ctx (store : Store.t) db { item; latest_seq } =
+  if is_restorable item && dest_missing (Paths.to_string item.dest) then (
+    (match
+       Events.append_if_latest db ~item_id:item.item_id ~latest_seq
+         (expiry_event ctx item)
+     with
     | Ok (`Appended | `Superseded) -> ()
     | Error msg ->
         Report.print ctx
@@ -118,14 +130,14 @@ let check_restorable ctx (store : Store.t) db ((item : item), latest_seq) =
                    (Printf.sprintf
                       "I noticed an expired item but could not record it in \
                        the event log at %s:"
-                      store.root);
+                      (Paths.to_string store.root));
                  Indented [ msg ];
                ]));
     { item with status = Expired })
   else item
 
 type view = item list
-type scope = Under of string | Everywhere
+type scope = Under of Paths.t | Everywhere
 
 let load (ctx : Ctx.t) (store : Store.t) : view =
   if not (Sys.file_exists store.db) then []
@@ -145,7 +157,7 @@ let load (ctx : Ctx.t) (store : Store.t) : view =
                  (Printf.sprintf
                     "I skipped the store at %s because I could not read its \
                      event log:"
-                    store.root);
+                    (Paths.to_string store.root));
                Indented [ msg ];
              ]);
       []
@@ -224,7 +236,7 @@ let resolve_path ~cwd items arg =
     | _ -> Some i
   in
   items
-  |> List.filter (fun (i : item) -> is_restorable i && String.equal i.src src)
+  |> List.filter (fun (i : item) -> is_restorable i && Paths.equal i.src src)
   |> List.fold_left newer None
   |> Option.fold ~none:Ids.Missing ~some:(fun i -> Ids.Unique (Item i))
 

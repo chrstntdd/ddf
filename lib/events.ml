@@ -52,7 +52,7 @@ let make (ctx : Ctx.t) ~op_id ?item_id ?src ?dest ?detail kind =
     kind;
     src;
     dest;
-    cwd = ctx.cwd;
+    cwd = Paths.to_string ctx.cwd;
     argv = Ctx.command_line ctx;
     detail;
   }
@@ -99,8 +99,6 @@ let user_version db =
        "PRAGMA user_version");
   !current
 
-(* A log written by a newer ddf may hold events this one cannot read, so it is
-   refused before anything writes to it. *)
 let refuse_newer_schema db =
   let found = user_version db in
   if found > schema_version then
@@ -189,20 +187,16 @@ let append db d =
     (values d)
   |> Result.map ignore
 
-(* One statement, so the check and the insert are atomic. *)
-let append_if_latest db ~latest_seq d =
-  match d.item_id with
-  | None -> Error "append_if_latest needs an event with an item"
-  | Some item_id ->
-      run_insert db
-        (Printf.sprintf
-           "INSERT INTO events (%s) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE \
-            (SELECT MAX(seq) FROM events WHERE item_id = ?) = ?"
-           columns)
-        (values d
-        @ Sqlite3.Data.
-            [ TEXT (Ids.to_string item_id); INT (Int64.of_int latest_seq) ])
-      |> Result.map (function 0 -> `Superseded | _ -> `Appended)
+let append_if_latest db ~item_id ~latest_seq d =
+  run_insert db
+    (Printf.sprintf
+       "INSERT INTO events (%s) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT \
+        MAX(seq) FROM events WHERE item_id = ?) = ?"
+       columns)
+    (values { d with item_id = Some item_id }
+    @ Sqlite3.Data.
+        [ TEXT (Ids.to_string item_id); INT (Int64.of_int latest_seq) ])
+  |> Result.map (function 0 -> `Superseded | _ -> `Appended)
 
 let column_text stmt i =
   match Sqlite3.column stmt i with Sqlite3.Data.TEXT s -> Some s | _ -> None

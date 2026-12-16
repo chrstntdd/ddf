@@ -20,9 +20,10 @@ let op ?(ago = minute) ~id:op_id ~argv items =
     {
       Ledger.item_id = id item_id;
       op_id = id op_id;
-      src;
+      src = Test_support.path src;
       dest =
-        "/graveyard-root/graveyard/" ^ item_id ^ "/" ^ Filename.basename src;
+        Test_support.path
+          ("/graveyard-root/graveyard/" ^ item_id ^ "/" ^ Filename.basename src);
       discarded_at;
       argv;
       status;
@@ -38,7 +39,10 @@ let render ?(hidden = []) ?(is_dir = fun _ -> false) ops =
           o.op_id :: List.map (fun (i : Ledger.item) -> i.item_id) o.items)
         ops
   in
-  Render.list ~now ~cwd ~retention ~short:(Ids.shortener ids) ~is_dir ops
+  Render.list ~now ~cwd:(Test_support.path cwd) ~retention
+    ~short:(Ids.shortener ids)
+    ~is_dir:(fun p -> is_dir (Paths.to_string p))
+    ops
 
 let check_lines expected actual =
   Alcotest.(check (list string)) "lines" expected actual
@@ -87,8 +91,10 @@ let check_ago elapsed expected =
 
 let check_expires_in left expected =
   Alcotest.(check string)
-    "expires_in" expected
-    (Render.expires_in ~now ~expires_at:(now +. left))
+    "expiry" expected
+    (match Render.expiry ~now ~expires_at:(now +. left) with
+    | Expired -> "expired"
+    | Remaining r -> r)
 
 let restorable = Ledger.Restorable
 
