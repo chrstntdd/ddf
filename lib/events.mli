@@ -39,7 +39,8 @@ type db
 val open_db : string -> (db, string) result
 (** Opens or creates the database file. Creates the schema when missing, turns
     on WAL mode, sets [busy_timeout] to 5000 ms, and sets [user_version] to 1.
-    The parent directory must exist. *)
+    [Error] for a log whose [user_version] is newer than this ddf reads; such a
+    log is left untouched. The parent directory must exist. *)
 
 val close : db -> unit
 

@@ -76,21 +76,33 @@ let exec_ok db sql = check db (Sqlite3.exec db sql)
 let close db = ignore (Sqlite3.db_close db)
 let schema_version = 1
 
-let ensure_user_version db =
+let user_version db =
   let current = ref 0 in
   check db
     (Sqlite3.exec db
        ~cb:(fun row _ ->
          Option.iter (fun v -> current := int_of_string v) row.(0))
        "PRAGMA user_version");
-  if !current <> schema_version then
-    exec_ok db (Printf.sprintf "PRAGMA user_version = %d" schema_version)
+  !current
+
+(* A log written by a newer ddf may hold events this one cannot read, so it is
+   refused before anything writes to it. *)
+let refuse_newer_schema db =
+  let found = user_version db in
+  if found > schema_version then
+    failwith
+      (Printf.sprintf
+         "the event log has schema version %d, but this ddf reads only up to \
+          version %d. Upgrade ddf."
+         found schema_version)
 
 let configure db =
   Sqlite3.busy_timeout db busy_timeout_ms;
+  refuse_newer_schema db;
   exec_ok db "PRAGMA journal_mode=WAL";
   exec_ok db schema;
-  ensure_user_version db
+  if user_version db < schema_version then
+    exec_ok db (Printf.sprintf "PRAGMA user_version = %d" schema_version)
 
 (* Two processes setting up a fresh file at once can fail with BUSY even with
    busy_timeout set, so setup retries until the deadline. *)
