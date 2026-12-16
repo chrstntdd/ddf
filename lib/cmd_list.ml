@@ -5,7 +5,7 @@ let is_dir path =
   | exception Unix.Unix_error _ -> false
 
 let run (ctx : Ctx.t) ~anywhere ~all : Ctx.Exit_code.t =
-  let items = Ledger.load ctx (Store.readable ctx) in
+  let items = Ledger.load ctx (Store.resolve ctx) in
   let shown =
     if anywhere then items else List.filter (Ledger.in_scope ~cwd:ctx.cwd) items
   in

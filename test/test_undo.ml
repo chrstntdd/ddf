@@ -12,9 +12,8 @@ let write_event (store : Store.t) (draft : Events.draft) =
   T.mkdir_p store.root;
   ok (Events.with_db store.db (fun db -> ok (Events.append db draft)))
 
-let discard ?(store_kind = Store.Env) ?(ts = now -. 60.) ?(argv = "ddf x") ~root
-    ~op ~item ~src payload =
-  let store = Store.of_root store_kind root in
+let discard ?(ts = now -. 60.) ?(argv = "ddf x") ~root ~op ~item ~src payload =
+  let store = Store.of_root Store.Env root in
   let item_dir = Filename.concat store.graveyard item in
   let dest = Filename.concat item_dir (Filename.basename src) in
   T.mkdir_p item_dir;
@@ -513,48 +512,6 @@ let test_restoring_an_op_with_no_restorable_items_explains_each () =
         [ "-- CANNOT RESTORE"; ""; "'p.txt' was already restored."; "" ]
         r.err)
 
-let test_restore_across_two_stores_logs_to_each_item_store () =
-  T.with_tmp_dir (fun dir ->
-      let work = Filename.concat dir "work" in
-      let local_root = Filename.concat work ".ddf" in
-      let global_root = Filename.concat dir "xdg/ddf" in
-      T.mkdir_p local_root;
-      ignore
-        (discard ~store_kind:Local ~root:local_root ~op:op_a ~item:(item 1)
-           ~src:(Filename.concat work "local.txt")
-           (File "l"));
-      ignore
-        (discard ~store_kind:Global ~root:global_root ~op:op_b ~item:(item 2)
-           ~src:(Filename.concat work "global.txt")
-           (File "g"));
-      let r =
-        run_with
-          ~env:[ ("XDG_DATA_HOME", Filename.concat dir "xdg") ]
-          ~argv:[ "ddf"; "undo"; "0001"; "0002" ]
-          ~cwd:work ~home:dir
-          (fun ctx -> Cmd_undo.run ctx [ "0001"; "0002" ])
-      in
-      check_code "exit" Ok r;
-      Alcotest.(check string)
-        "local file" "l"
-        (T.read_file (Filename.concat work "local.txt"));
-      Alcotest.(check string)
-        "global file" "g"
-        (T.read_file (Filename.concat work "global.txt"));
-      let restored_items root kind =
-        events_of_kind (Store.of_root kind root) Restored
-        |> List.map (fun (e : Events.t) ->
-               Option.map Ids.to_string e.event.item_id)
-      in
-      Alcotest.(check (list (option string)))
-        "local store"
-        [ Some (item 1) ]
-        (restored_items local_root Local);
-      Alcotest.(check (list (option string)))
-        "global store"
-        [ Some (item 2) ]
-        (restored_items global_root Global))
-
 let test_restore_events_carry_actor_cwd_and_a_fresh_op () =
   with_fixture (fun fx ->
       ignore
@@ -710,8 +667,6 @@ let () =
             test_purged_item_is_reported_as_purged;
           Alcotest.test_case "an op with nothing restorable explains each item"
             `Quick test_restoring_an_op_with_no_restorable_items_explains_each;
-          Alcotest.test_case "across two stores logs to each item's store"
-            `Quick test_restore_across_two_stores_logs_to_each_item_store;
           Alcotest.test_case "events carry argv, cwd and a fresh op id" `Quick
             test_restore_events_carry_actor_cwd_and_a_fresh_op;
         ] );

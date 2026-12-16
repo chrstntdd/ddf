@@ -9,7 +9,6 @@ let reason_t =
     | Home_toplevel -> "Home_toplevel"
     | Git_root -> "Git_root"
     | Store_dir -> "Store_dir"
-    | Contains_store -> "Contains_store"
   in
   Alcotest.testable (fun ppf r -> Format.pp_print_string ppf (name r)) ( = )
 
@@ -23,7 +22,9 @@ let in_world f =
       T.mkdir_p cwd;
       f ~tmp ~home ~cwd)
 
-let guard ?(stores = []) ~home ~cwd path = Guard.check ~home ~cwd ~stores path
+let guard ?(store = Store.of_root Env "/nonexistent/store") ~home ~cwd path =
+  Guard.check ~home ~cwd ~store path
+
 let mkgit dir = T.mkdir_p (Filename.concat dir ".git")
 
 let test_root_is_blocked () =
@@ -109,12 +110,11 @@ let test_store_root_and_anything_inside_it_are_blocked () =
       let store = Store.of_root Env root in
       let item = Filename.concat store.graveyard "abc123/file" in
       T.write_file item "x";
-      let stores = [ store ] in
-      check_reason "root" (Some Store_dir) (guard ~stores ~home ~cwd root);
+      check_reason "root" (Some Store_dir) (guard ~store ~home ~cwd root);
       check_reason "graveyard" (Some Store_dir)
-        (guard ~stores ~home ~cwd store.graveyard);
-      check_reason "item" (Some Store_dir) (guard ~stores ~home ~cwd item);
-      check_reason "db" (Some Store_dir) (guard ~stores ~home ~cwd store.db))
+        (guard ~store ~home ~cwd store.graveyard);
+      check_reason "item" (Some Store_dir) (guard ~store ~home ~cwd item);
+      check_reason "db" (Some Store_dir) (guard ~store ~home ~cwd store.db))
 
 let test_store_given_through_a_symlinked_path_is_still_blocked () =
   in_world (fun ~tmp ~home ~cwd ->
@@ -122,37 +122,18 @@ let test_store_given_through_a_symlinked_path_is_still_blocked () =
       T.mkdir_p (Filename.concat real "store");
       let alias = Filename.concat tmp "alias" in
       Unix.symlink real alias;
-      let stores = [ Store.of_root Env (Filename.concat alias "store") ] in
+      let store = Store.of_root Env (Filename.concat alias "store") in
       check_reason "realpath" (Some Store_dir)
-        (guard ~stores ~home ~cwd (Filename.concat real "store")))
+        (guard ~store ~home ~cwd (Filename.concat real "store")))
 
 let test_a_sibling_of_a_store_is_not_blocked () =
   in_world (fun ~tmp ~home ~cwd ->
       let root = Filename.concat tmp "store" in
-      let stores = [ Store.of_root Env root ] in
+      let store = Store.of_root Env root in
       let sibling = Filename.concat tmp "store-backup" in
       T.mkdir_p sibling;
       T.mkdir_p root;
-      check_reason "sibling" None (guard ~stores ~home ~cwd sibling))
-
-let test_directory_containing_a_ddf_directory_is_blocked () =
-  in_world (fun ~tmp:_ ~home ~cwd ->
-      let project = Filename.concat home "project" in
-      T.mkdir_p (Filename.concat project ".ddf");
-      check_reason "project" (Some Contains_store) (guard ~home ~cwd project))
-
-let test_directory_containing_a_file_named_ddf_is_not_blocked () =
-  in_world (fun ~tmp:_ ~home ~cwd ->
-      let project = Filename.concat home "project" in
-      T.write_file (Filename.concat project ".ddf") "file";
-      check_reason "project" None (guard ~home ~cwd project))
-
-let test_directory_above_a_store_root_is_blocked () =
-  in_world (fun ~tmp ~home ~cwd ->
-      let data = Filename.concat tmp "data" in
-      let stores = [ Store.of_root Global (Filename.concat data "deep/ddf") ] in
-      T.mkdir_p (Filename.concat data "deep/ddf");
-      check_reason "data" (Some Contains_store) (guard ~stores ~home ~cwd data))
+      check_reason "sibling" None (guard ~store ~home ~cwd sibling))
 
 let test_symlink_to_home_is_not_blocked () =
   in_world (fun ~tmp ~home ~cwd ->
@@ -168,17 +149,14 @@ let test_symlink_to_a_git_repo_is_not_blocked () =
       Unix.symlink repo link;
       check_reason "link" None (guard ~home ~cwd link))
 
-let test_symlink_to_a_store_or_a_store_holder_is_not_blocked () =
+let test_symlink_to_a_store_is_not_blocked () =
   in_world (fun ~tmp ~home ~cwd ->
-      let project = Filename.concat tmp "project" in
-      T.mkdir_p (Filename.concat project ".ddf");
-      let stores = [ Store.of_root Local (Filename.concat project ".ddf") ] in
-      let to_project = Filename.concat tmp "to-project" in
+      let root = Filename.concat tmp "store" in
+      T.mkdir_p root;
+      let store = Store.of_root Env root in
       let to_store = Filename.concat tmp "to-store" in
-      Unix.symlink project to_project;
-      Unix.symlink (Filename.concat project ".ddf") to_store;
-      check_reason "to project" None (guard ~stores ~home ~cwd to_project);
-      check_reason "to store" None (guard ~stores ~home ~cwd to_store))
+      Unix.symlink root to_store;
+      check_reason "to store" None (guard ~store ~home ~cwd to_store))
 
 let test_symlink_to_cwd_is_not_blocked () =
   in_world (fun ~tmp ~home ~cwd ->
@@ -229,22 +207,8 @@ let test_store_root_that_is_a_git_repo_reports_git_root () =
   in_world (fun ~tmp ~home ~cwd ->
       let root = Filename.concat tmp "store" in
       mkgit root;
-      let stores = [ Store.of_root Env root ] in
-      check_reason "store" (Some Git_root) (guard ~stores ~home ~cwd root))
-
-let test_store_root_that_contains_a_ddf_directory_reports_store_dir () =
-  in_world (fun ~tmp ~home ~cwd ->
-      let root = Filename.concat tmp "store" in
-      T.mkdir_p (Filename.concat root ".ddf");
-      let stores = [ Store.of_root Env root ] in
-      check_reason "store" (Some Store_dir) (guard ~stores ~home ~cwd root))
-
-let test_git_repo_that_contains_a_ddf_directory_reports_git_root () =
-  in_world (fun ~tmp:_ ~home ~cwd ->
-      let repo = Filename.concat home "repo" in
-      mkgit repo;
-      T.mkdir_p (Filename.concat repo ".ddf");
-      check_reason "repo" (Some Git_root) (guard ~home ~cwd repo))
+      let store = Store.of_root Env root in
+      check_reason "store" (Some Git_root) (guard ~store ~home ~cwd root))
 
 let test_describe_returns_the_spec_text () =
   let check reason expected =
@@ -255,8 +219,7 @@ let test_describe_returns_the_spec_text () =
   check Cwd_or_ancestor "it contains the current directory";
   check Home_toplevel "it is a top-level home directory";
   check Git_root "it is a git repository root";
-  check Store_dir "it is inside a ddf store";
-  check Contains_store "it contains a ddf store"
+  check Store_dir "it is inside a ddf store"
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
@@ -281,10 +244,6 @@ let () =
             test_store_root_and_anything_inside_it_are_blocked;
           case "blocks a store given through a symlinked path"
             test_store_given_through_a_symlinked_path_is_still_blocked;
-          case "blocks a directory containing a .ddf directory"
-            test_directory_containing_a_ddf_directory_is_blocked;
-          case "blocks a directory above a store root"
-            test_directory_above_a_store_root_is_blocked;
         ] );
       ( "allowed",
         [
@@ -294,13 +253,11 @@ let () =
             test_subdirectory_inside_a_git_repo_is_not_blocked;
           case "allows a sibling of a store"
             test_a_sibling_of_a_store_is_not_blocked;
-          case "allows a directory containing a file named .ddf"
-            test_directory_containing_a_file_named_ddf_is_not_blocked;
           case "allows a symlink to home" test_symlink_to_home_is_not_blocked;
           case "allows a symlink to a git repo"
             test_symlink_to_a_git_repo_is_not_blocked;
-          case "allows a symlink to a store or a store holder"
-            test_symlink_to_a_store_or_a_store_holder_is_not_blocked;
+          case "allows a symlink to a store"
+            test_symlink_to_a_store_is_not_blocked;
           case "allows a symlink to the current directory"
             test_symlink_to_cwd_is_not_blocked;
           case "allows a sibling of the current directory"
@@ -322,10 +279,6 @@ let () =
             test_home_toplevel_that_is_a_git_repo_reports_home_toplevel;
           case "a store root that is a git repo reports Git_root"
             test_store_root_that_is_a_git_repo_reports_git_root;
-          case "a store root containing .ddf reports Store_dir"
-            test_store_root_that_contains_a_ddf_directory_reports_store_dir;
-          case "a git repo containing .ddf reports Git_root"
-            test_git_repo_that_contains_a_ddf_directory_reports_git_root;
         ] );
       ( "describe",
         [

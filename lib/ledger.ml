@@ -8,14 +8,12 @@ type item = {
   discarded_at : float;
   argv : string;
   status : status;
-  store : Store.t;
 }
 
 type op = {
   op_id : Ids.t;
   argv : string;
   discarded_at : float;
-  store : Store.t;
   items : item list;
 }
 
@@ -28,7 +26,7 @@ let status_of_kind : Events.kind -> status option = function
   | Observed_expired -> Some Expired
   | Discard_failed | Gc_ran -> None
 
-let project store events =
+let project events =
   let discards = Hashtbl.create 64 and latest = Hashtbl.create 64 in
   let newer seq = function None -> true | Some (prev, _) -> seq > prev in
   let note (e : Events.t) =
@@ -59,7 +57,6 @@ let project store events =
           discarded_at = d.event.ts;
           argv = d.event.argv;
           status;
-          store;
         } )
       :: acc)
     discards []
@@ -89,7 +86,7 @@ let expiry_event (ctx : Ctx.t) (item : item) : Events.draft =
     detail = None;
   }
 
-let check_restorable ctx db (item : item) =
+let check_restorable ctx (store : Store.t) db (item : item) =
   if item.status = Restorable && dest_missing item.dest then (
     (match Events.append db (expiry_event ctx item) with
     | Ok () -> ()
@@ -102,17 +99,17 @@ let check_restorable ctx db (item : item) =
                    (Printf.sprintf
                       "I noticed an expired item but could not record it in \
                        the event log at %s:"
-                      item.store.root);
+                      store.root);
                  Indented [ msg ];
                ]));
     { item with status = Expired })
   else item
 
-let load_store (ctx : Ctx.t) (store : Store.t) =
+let load (ctx : Ctx.t) (store : Store.t) =
   if not (Sys.file_exists store.db) then []
   else
     let read db =
-      Events.all db |> project store |> List.map (check_restorable ctx db)
+      Events.all db |> project |> List.map (check_restorable ctx store db)
     in
     let note msg =
       Report.print ctx
@@ -133,17 +130,11 @@ let load_store (ctx : Ctx.t) (store : Store.t) =
     | Error msg -> note msg
     | exception (Failure msg | Sqlite3.Error msg) -> note msg
 
-let newest_first (a : item) (b : item) =
-  Float.compare b.discarded_at a.discarded_at
-
-let load ctx stores =
-  List.concat_map (load_store ctx) stores |> List.stable_sort newest_first
-
 let ops items =
   let order = ref [] and groups = Hashtbl.create 16 in
   List.iter
     (fun (item : item) ->
-      let key = (item.op_id, item.store.root) in
+      let key = item.op_id in
       match Hashtbl.find_opt groups key with
       | Some members -> Hashtbl.replace groups key (item :: members)
       | None ->
@@ -159,13 +150,7 @@ let ops items =
              (fun acc (i : item) -> Float.min acc i.discarded_at)
              first.discarded_at items
          in
-         {
-           op_id = first.op_id;
-           argv = first.argv;
-           discarded_at;
-           store = first.store;
-           items;
-         })
+         { op_id = first.op_id; argv = first.argv; discarded_at; items })
   |> List.stable_sort (fun (a : op) (b : op) ->
          Float.compare b.discarded_at a.discarded_at)
 

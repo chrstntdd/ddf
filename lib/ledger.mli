@@ -11,29 +11,26 @@ type item = {
   discarded_at : float;
   argv : string;  (** command line of the discard *)
   status : status;
-  store : Store.t;
 }
 
 type op = {
   op_id : Ids.t;
   argv : string;
   discarded_at : float;
-  store : Store.t;
   items : item list;  (** in discard order *)
 }
 
-val project : Store.t -> Events.t list -> item list
+val project : Events.t list -> item list
 (** Pure. One item per [Discarded] event, with the status of the item's latest
     event. [Discard_failed] never creates an item. Newest first by
     [discarded_at], ties broken by [seq]. *)
 
-val load : Ctx.t -> Store.t list -> item list
-(** Reads every store, projects, and merges newest first. For each [Restorable]
-    item whose [dest] no longer exists (checked with [lstat]), appends one
-    [Observed_expired] event to that item's store and returns the item as
-    [Expired]. A store that cannot be opened is skipped with one note through
-    [ctx.err]. A store whose database file does not exist yet is skipped
-    silently. *)
+val load : Ctx.t -> Store.t -> item list
+(** Reads the store and projects it, newest first. For each [Restorable] item
+    whose [dest] no longer exists (checked with [lstat]), appends one
+    [Observed_expired] event and returns the item as [Expired]. A store that
+    cannot be opened gives no items and one note through [ctx.err]. A store
+    whose database file does not exist yet gives no items silently. *)
 
 val ops : item list -> op list
 (** Groups items by [op_id]. Newest op first. *)

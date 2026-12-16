@@ -64,8 +64,8 @@ let claim (store : Store.t) id =
   let* () = attempt (fun () -> Unix.rename from into) in
   Ok (from, into)
 
-let check_dest (item : Ledger.item) =
-  let graveyard = item.store.graveyard in
+let check_dest (store : Store.t) (item : Ledger.item) =
+  let graveyard = store.graveyard in
   let dir = Filename.concat graveyard (Ids.to_string item.item_id) in
   let base = Filename.basename item.dest in
   if
@@ -101,32 +101,19 @@ let purge_claimed ctx db store ~op_id ~item_id ~src ~dest ~detail =
       Error ("could not record the purge: " ^ msg)
   | Ok () -> attempt (fun () -> remove_tree into)
 
-let purge_in ctx db ~op_id (item : Ledger.item) =
-  let* () = check_dest item in
-  purge_claimed ctx db item.store ~op_id ~item_id:item.item_id
-    ~src:(Some item.src) ~dest:item.dest ~detail:None
+let purge_in ctx db store ~op_id (item : Ledger.item) =
+  let* () = check_dest store item in
+  purge_claimed ctx db store ~op_id ~item_id:item.item_id ~src:(Some item.src)
+    ~dest:item.dest ~detail:None
 
-let purge_items ctx items =
+let purge_items ctx (store : Store.t) items =
   let op_id = Ids.generate () in
-  let dbs = Hashtbl.create 4 in
-  let db_for (store : Store.t) =
-    match Hashtbl.find_opt dbs store.root with
-    | Some opened -> opened
-    | None ->
-        let opened = Events.open_db store.db in
-        Hashtbl.add dbs store.root opened;
-        opened
-  in
-  Fun.protect
-    ~finally:(fun () ->
-      Hashtbl.iter (fun _ opened -> Result.iter Events.close opened) dbs)
-    (fun () ->
-      List.map
-        (fun (item : Ledger.item) ->
-          ( item,
-            let* db = db_for item.store in
-            purge_in ctx db ~op_id item ))
-        items)
+  match
+    Events.with_db store.db (fun db ->
+        List.map (fun item -> (item, purge_in ctx db store ~op_id item)) items)
+  with
+  | Ok results -> results
+  | Error msg -> List.map (fun item -> (item, Error msg)) items
 
 let clear_purging store =
   let dir = purging_dir store in
@@ -209,10 +196,10 @@ let gc_pass ctx (store : Store.t) db =
     | Ok () -> incr purged
     | Error msg -> failures := Printf.sprintf "%s: %s" label msg :: !failures
   in
-  Ledger.load ctx [ store ]
+  Ledger.load ctx store
   |> List.filter (is_due ctx)
   |> List.iter (fun (item : Ledger.item) ->
-         record item.dest (purge_in ctx db ~op_id item));
+         record item.dest (purge_in ctx db store ~op_id item));
   expired_orphans ctx store known
   |> List.iter (fun id ->
          record (Ids.to_string id) (purge_orphan ctx db store ~op_id id));

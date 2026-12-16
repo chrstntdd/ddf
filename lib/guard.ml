@@ -5,7 +5,6 @@ type reason =
   | Home_toplevel
   | Git_root
   | Store_dir
-  | Contains_store
 
 let home_toplevel_names =
   [
@@ -35,9 +34,9 @@ let exists path =
 let real path = try Unix.realpath path with Unix.Unix_error _ -> path
 let spellings path = List.sort_uniq String.compare [ path; real path ]
 
-let check ~home ~cwd ~stores path =
+let check ~home ~cwd ~(store : Store.t) path =
   let homes = spellings home in
-  let store_roots = List.concat_map (fun s -> spellings s.Store.root) stores in
+  let store_roots = spellings store.root in
   let under root candidate = Paths.is_under ~root candidate in
   let rules =
     [
@@ -55,10 +54,6 @@ let check ~home ~cwd ~stores path =
       (Git_root, fun () -> is_dir path && exists (Filename.concat path ".git"));
       ( Store_dir,
         fun () -> List.exists (fun root -> under root path) store_roots );
-      ( Contains_store,
-        fun () ->
-          (is_dir path && is_dir (Filename.concat path ".ddf"))
-          || List.exists (fun root -> under path root) store_roots );
     ]
   in
   List.find_map
@@ -72,4 +67,3 @@ let describe = function
   | Home_toplevel -> "it is a top-level home directory"
   | Git_root -> "it is a git repository root"
   | Store_dir -> "it is inside a ddf store"
-  | Contains_store -> "it contains a ddf store"

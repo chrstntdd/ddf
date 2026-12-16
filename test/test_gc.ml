@@ -65,7 +65,7 @@ let plant ?(op = 1) ?(name = "payload") ~ts store n =
   record store [ draft ~op ~item:n ~src:("/work/" ^ name) ~dest ~ts Discarded ];
   dest
 
-let item_record store ~dest n : Ledger.item =
+let item_record ~dest n : Ledger.item =
   {
     item_id = id n;
     op_id = op_id 1;
@@ -74,7 +74,6 @@ let item_record store ~dest n : Ledger.item =
     discarded_at = now0;
     argv = "ddf x";
     status = Restorable;
-    store;
   }
 
 let result_t = Alcotest.(result int string)
@@ -189,7 +188,7 @@ let dest_outside_the_graveyard_is_refused () =
       let ctx = ctx_for ~now:after_retention dir store in
       List.iter
         (fun (label, dest) ->
-          match Gc.purge_items ctx [ item_record store ~dest 1 ] with
+          match Gc.purge_items ctx store [ item_record ~dest 1 ] with
           | [ (_, Error _) ] -> ()
           | _ -> Alcotest.failf "%s: expected a refusal" label)
         crafted;
@@ -227,17 +226,11 @@ let purge_items_continues_after_a_failure_and_keeps_order () =
       let outside = plant_outside dir in
       let good_a = plant ~op:1 ~ts:now0 store 1 in
       let good_b = plant ~op:1 ~ts:now0 store 3 in
-      let bad =
-        item_record store ~dest:(Filename.concat outside "secret.txt") 2
-      in
+      let bad = item_record ~dest:(Filename.concat outside "secret.txt") 2 in
       let ctx = ctx_for dir store in
       let results =
-        Gc.purge_items ctx
-          [
-            item_record store ~dest:good_a 1;
-            bad;
-            item_record store ~dest:good_b 3;
-          ]
+        Gc.purge_items ctx store
+          [ item_record ~dest:good_a 1; bad; item_record ~dest:good_b 3 ]
       in
       Alcotest.(check (list bool))
         "per-item outcomes in input order" [ true; false; true ]
@@ -252,48 +245,37 @@ let purge_items_continues_after_a_failure_and_keeps_order () =
       check_exists "third purged" false (item_dir store 3);
       check_exists "outside kept" true (Filename.concat outside "secret.txt"))
 
-let purge_items_writes_one_op_id_to_each_items_own_store () =
-  Ts.with_tmp_dir (fun dir ->
-      let make name =
-        let s = Store.of_root Store.Local (Filename.concat dir name) in
-        Ts.mkdir_p s.graveyard;
-        s
-      in
-      let a = make "a" and b = make "b" in
-      let dest_a = plant ~ts:now0 a 1 and dest_b = plant ~ts:now0 b 2 in
-      let ctx = ctx_for dir a in
+let purge_items_writes_one_fresh_op_id_to_every_event () =
+  with_store (fun dir store ->
+      let dest_a = plant ~ts:now0 store 1 and dest_b = plant ~ts:now0 store 2 in
+      let ctx = ctx_for dir store in
       let results =
-        Gc.purge_items ctx
-          [ item_record a ~dest:dest_a 1; item_record b ~dest:dest_b 2 ]
+        Gc.purge_items ctx store
+          [ item_record ~dest:dest_a 1; item_record ~dest:dest_b 2 ]
       in
       Alcotest.(check bool)
         "both purged" true
         (List.for_all (fun (_, r) -> Result.is_ok r) results);
-      let purged_in store =
-        match of_kind Purged store with
-        | [ e ] -> e
-        | l -> Alcotest.failf "expected one event, got %d" (List.length l)
-      in
-      let ea = purged_in a and eb = purged_in b in
-      Alcotest.(check (option string))
-        "store a logs item 1"
-        (Some (Ids.to_string (id 1)))
-        (Option.map Ids.to_string ea.event.item_id);
-      Alcotest.(check (option string))
-        "store b logs item 2"
-        (Some (Ids.to_string (id 2)))
-        (Option.map Ids.to_string eb.event.item_id);
-      Alcotest.(check string)
-        "shared op id"
-        (Ids.to_string ea.event.op_id)
-        (Ids.to_string eb.event.op_id);
-      Alcotest.(check bool) "fresh op id" true (ea.event.op_id <> op_id 1))
+      match of_kind Purged store with
+      | [ ea; eb ] ->
+          Alcotest.(check (list (option string)))
+            "one event per item"
+            [ Some (Ids.to_string (id 1)); Some (Ids.to_string (id 2)) ]
+            (List.map
+               (fun (e : Events.t) -> Option.map Ids.to_string e.event.item_id)
+               [ ea; eb ]);
+          Alcotest.(check string)
+            "shared op id"
+            (Ids.to_string ea.event.op_id)
+            (Ids.to_string eb.event.op_id);
+          Alcotest.(check bool) "fresh op id" true (ea.event.op_id <> op_id 1)
+      | l -> Alcotest.failf "expected two events, got %d" (List.length l))
 
 let purge_items_creates_a_private_purging_directory () =
   with_store (fun dir store ->
       let dest = plant ~ts:now0 store 1 in
       let ctx = ctx_for dir store in
-      ignore (Gc.purge_items ctx [ item_record store ~dest 1 ]);
+      ignore (Gc.purge_items ctx store [ item_record ~dest 1 ]);
       let purging = Filename.concat store.graveyard ".purging" in
       Alcotest.(check int)
         "mode 0700" 0o700
@@ -305,7 +287,7 @@ let purged_item_has_purged_status_in_the_ledger () =
       ignore (plant ~ts:now0 store 1);
       let ctx = ctx_for ~now:after_retention dir store in
       ignore (Gc.run_expired ctx store);
-      match Ledger.load ctx [ store ] with
+      match Ledger.load ctx store with
       | [ item ] -> check_bool "purged" true (item.status = Purged)
       | l -> Alcotest.failf "expected one item, got %d" (List.length l))
 
@@ -334,7 +316,7 @@ let purging_directory_that_is_a_symlink_is_never_followed () =
       Unix.symlink outside (Filename.concat store.graveyard ".purging");
       let dest = plant ~ts:now0 store 1 in
       let ctx = ctx_for ~now:after_retention dir store in
-      (match Gc.purge_items ctx [ item_record store ~dest 1 ] with
+      (match Gc.purge_items ctx store [ item_record ~dest 1 ] with
       | [ (_, Error _) ] -> ()
       | _ -> Alcotest.fail "expected a refusal");
       (match Gc.run_expired ctx store with
@@ -629,8 +611,8 @@ let () =
         [
           case "continues after a failure and keeps input order"
             purge_items_continues_after_a_failure_and_keeps_order;
-          case "writes one op id to each item's own store"
-            purge_items_writes_one_op_id_to_each_items_own_store;
+          case "writes one fresh op id to every event"
+            purge_items_writes_one_fresh_op_id_to_every_event;
           case "creates a private purging directory"
             purge_items_creates_a_private_purging_directory;
         ] );

@@ -23,7 +23,6 @@ let status_t =
     ( = )
 
 let store_at root = Store.of_root Store.Env root
-let nowhere = store_at "/nonexistent/store"
 
 let draft ?(ts = 1000.) ?(op = 1) ?item ?(kind = Events.Discarded) ?src ?dest
     ?(argv = "ddf x") () : Events.draft =
@@ -47,7 +46,7 @@ let discarded ~seq ?(ts = 1000.) ?(op = 1) ?(item = 1) ?(src = "/work/a")
 let later ~seq ?(ts = 2000.) ?(op = 1) ?(item = 1) kind : Events.t =
   { seq; event = draft ~ts ~op ~item ~kind () }
 
-let project events = Ledger.project nowhere events
+let project events = Ledger.project events
 let item_ids items = List.map (fun (i : Ledger.item) -> i.item_id) items
 
 let statuses items =
@@ -70,10 +69,9 @@ let count_kind kind events =
 let make_ctx ?env ?argv ~now dir =
   Test_support.ctx ?env ?argv ~now ~cwd:dir ~home:dir ()
 
-let with_stores names f =
+let with_store ?(name = "s") f =
   Test_support.with_tmp_dir (fun dir ->
-      let stores = List.map (fun n -> store_at (Filename.concat dir n)) names in
-      f dir stores)
+      f dir (store_at (Filename.concat dir name)))
 
 let expiry_setup dir (store : Store.t) =
   let present = Filename.concat dir "graveyard-present" in
@@ -88,15 +86,14 @@ let expiry_setup dir (store : Store.t) =
     ]
 
 let test_load_appends_observed_expired_once () =
-  with_stores [ "s" ] (fun dir stores ->
-      let store = List.hd stores in
+  with_store (fun dir store ->
       expiry_setup dir store;
       let ctx, io =
         make_ctx
           ~env:[ ("DDF_ACTOR", "agent") ]
           ~argv:[ "ddf"; "list" ] ~now:5000. dir
       in
-      let first = Ledger.load ctx stores in
+      let first = Ledger.load ctx store in
       Alcotest.(check (list (pair ids_t status_t)))
         "first load"
         [ (id 12, Expired); (id 11, Restorable) ]
@@ -105,7 +102,7 @@ let test_load_appends_observed_expired_once () =
       Alcotest.(check int)
         "one Observed_expired" 1
         (count_kind Observed_expired after_first);
-      let second = Ledger.load ctx stores in
+      let second = Ledger.load ctx store in
       Alcotest.(check (list (pair ids_t status_t)))
         "second load"
         [ (id 12, Expired); (id 11, Restorable) ]
@@ -116,15 +113,14 @@ let test_load_appends_observed_expired_once () =
       Alcotest.(check (list string)) "no notes" [] (Test_support.lines io.err))
 
 let test_load_expiry_event_carries_the_context () =
-  with_stores [ "s" ] (fun dir stores ->
-      let store = List.hd stores in
+  with_store (fun dir store ->
       expiry_setup dir store;
       let ctx, _ =
         make_ctx
           ~env:[ ("DDF_ACTOR", "agent") ]
           ~argv:[ "ddf"; "list"; "-a" ] ~now:5000. dir
       in
-      ignore (Ledger.load ctx stores);
+      ignore (Ledger.load ctx store);
       let expired =
         read_events store
         |> List.filter (fun (e : Events.t) -> e.event.kind = Observed_expired)
@@ -140,20 +136,18 @@ let test_load_expiry_event_carries_the_context () =
       | _ -> Alcotest.fail "expected exactly one Observed_expired")
 
 let test_load_expiry_sticks_across_a_later_load_with_the_file_back () =
-  with_stores [ "s" ] (fun dir stores ->
-      let store = List.hd stores in
+  with_store (fun dir store ->
       expiry_setup dir store;
       let ctx, _ = make_ctx ~now:5000. dir in
-      ignore (Ledger.load ctx stores);
+      ignore (Ledger.load ctx store);
       Test_support.write_file (Filename.concat dir "graveyard-missing") "back";
       Alcotest.(check (list (pair ids_t status_t)))
         "stays expired"
         [ (id 12, Expired); (id 11, Restorable) ]
-        (statuses (Ledger.load ctx stores)))
+        (statuses (Ledger.load ctx store)))
 
 let test_load_leaves_non_restorable_items_alone () =
-  with_stores [ "s" ] (fun dir stores ->
-      let store = List.hd stores in
+  with_store (fun dir store ->
       write_events store
         [
           draft ~op:1 ~item:1 ~src:"/work/a" ~dest:"/gone/a" ();
@@ -162,7 +156,7 @@ let test_load_leaves_non_restorable_items_alone () =
           draft ~op:3 ~item:2 ~kind:Purged ();
         ];
       let ctx, _ = make_ctx ~now:5000. dir in
-      let items = Ledger.load ctx stores in
+      let items = Ledger.load ctx store in
       Alcotest.(check (list (pair ids_t status_t)))
         "statuses"
         [ (id 2, Purged); (id 1, Restored) ]
@@ -172,8 +166,7 @@ let test_load_leaves_non_restorable_items_alone () =
         (count_kind Observed_expired (read_events store)))
 
 let test_load_treats_a_dangling_symlink_as_present () =
-  with_stores [ "s" ] (fun dir stores ->
-      let store = List.hd stores in
+  with_store (fun dir store ->
       let link = Filename.concat dir "graveyard-link" in
       Unix.symlink "/nonexistent/target" link;
       write_events store [ draft ~item:1 ~src:"/work/l" ~dest:link () ];
@@ -181,14 +174,13 @@ let test_load_treats_a_dangling_symlink_as_present () =
       Alcotest.(check (list (pair ids_t status_t)))
         "restorable"
         [ (id 1, Restorable) ]
-        (statuses (Ledger.load ctx stores));
+        (statuses (Ledger.load ctx store));
       Alcotest.(check int)
         "no Observed_expired" 0
         (count_kind Observed_expired (read_events store)))
 
 let test_load_expires_when_a_dest_parent_is_a_file () =
-  with_stores [ "s" ] (fun dir stores ->
-      let store = List.hd stores in
+  with_store (fun dir store ->
       let blocker = Filename.concat dir "blocker" in
       Test_support.write_file blocker "x";
       write_events store
@@ -197,11 +189,10 @@ let test_load_expires_when_a_dest_parent_is_a_file () =
       Alcotest.(check (list (pair ids_t status_t)))
         "expired"
         [ (id 1, Expired) ]
-        (statuses (Ledger.load ctx stores)))
+        (statuses (Ledger.load ctx store)))
 
 let test_load_keeps_an_item_restorable_when_its_dest_cannot_be_checked () =
-  with_stores [ "s" ] (fun dir stores ->
-      let store = List.hd stores in
+  with_store (fun dir store ->
       let locked = Filename.concat dir "locked" in
       Test_support.mkdir_p locked;
       Test_support.write_file (Filename.concat locked "a") "x";
@@ -215,16 +206,15 @@ let test_load_keeps_an_item_restorable_when_its_dest_cannot_be_checked () =
           Alcotest.(check (list (pair ids_t status_t)))
             "restorable"
             [ (id 1, Restorable) ]
-            (statuses (Ledger.load ctx stores));
+            (statuses (Ledger.load ctx store));
           Alcotest.(check int)
             "no Observed_expired" 0
             (count_kind Observed_expired (read_events store))))
 
 let test_load_skips_a_missing_db_silently_and_does_not_create_it () =
-  with_stores [ "absent" ] (fun dir stores ->
-      let store = List.hd stores in
+  with_store ~name:"absent" (fun dir store ->
       let ctx, io = make_ctx ~now:5000. dir in
-      Alcotest.(check int) "items" 0 (List.length (Ledger.load ctx stores));
+      Alcotest.(check int) "items" 0 (List.length (Ledger.load ctx store));
       Alcotest.(check (list string)) "no notes" [] (Test_support.lines io.err);
       Alcotest.(check bool)
         "db not created" false
@@ -234,27 +224,20 @@ let test_load_skips_a_missing_db_silently_and_does_not_create_it () =
         (Test_support.exists store.root))
 
 let test_load_does_not_create_a_db_in_an_existing_empty_store () =
-  with_stores [ "empty" ] (fun dir stores ->
-      let store = List.hd stores in
+  with_store ~name:"empty" (fun dir store ->
       Test_support.mkdir_p store.root;
       let ctx, io = make_ctx ~now:5000. dir in
-      Alcotest.(check int) "items" 0 (List.length (Ledger.load ctx stores));
+      Alcotest.(check int) "items" 0 (List.length (Ledger.load ctx store));
       Alcotest.(check (list string)) "no notes" [] (Test_support.lines io.err);
       Alcotest.(check bool)
         "db not created" false
         (Test_support.exists store.db))
 
-let test_load_notes_an_unreadable_store_once_and_loads_the_rest () =
-  with_stores [ "broken"; "good" ] (fun dir stores ->
-      let broken = List.nth stores 0 and good = List.nth stores 1 in
+let test_load_notes_an_unreadable_store_once () =
+  with_store ~name:"broken" (fun dir broken ->
       Test_support.mkdir_p broken.db;
-      write_events good [ draft ~item:1 ~src:"/work/a" ~dest:"/gone" () ];
       let ctx, io = make_ctx ~now:5000. dir in
-      let items = Ledger.load ctx stores in
-      Alcotest.(check (list ids_t))
-        "good store still loads"
-        [ id 1 ]
-        (item_ids items);
+      Alcotest.(check int) "no items" 0 (List.length (Ledger.load ctx broken));
       let err = Test_support.lines io.err in
       Alcotest.(check (list string))
         "one report" [ "-- UNREADABLE STORE" ] (Test_support.headers err);
@@ -263,11 +246,10 @@ let test_load_notes_an_unreadable_store_once_and_loads_the_rest () =
         (Test_support.contains ~sub:broken.root (Test_support.prose err)))
 
 let test_load_notes_a_corrupt_db_once_and_leaves_it_untouched () =
-  with_stores [ "corrupt" ] (fun dir stores ->
-      let store = List.hd stores in
+  with_store ~name:"corrupt" (fun dir store ->
       Test_support.write_file store.db "not a database\n";
       let ctx, io = make_ctx ~now:5000. dir in
-      Alcotest.(check int) "items" 0 (List.length (Ledger.load ctx stores));
+      Alcotest.(check int) "items" 0 (List.length (Ledger.load ctx store));
       Alcotest.(check int)
         "one report" 1
         (List.length Test_support.(headers (lines io.err)));
@@ -275,52 +257,8 @@ let test_load_notes_a_corrupt_db_once_and_leaves_it_untouched () =
         "file untouched" "not a database\n"
         (Test_support.read_file store.db))
 
-let test_load_merges_stores_newest_first_and_keeps_each_store () =
-  with_stores [ "local"; "global" ] (fun dir stores ->
-      let local = List.nth stores 0 and global = List.nth stores 1 in
-      write_events local
-        [
-          draft ~ts:100. ~op:1 ~item:1 ~src:"/work/a" ~dest:"/gone/a" ();
-          draft ~ts:300. ~op:3 ~item:3 ~src:"/work/c" ~dest:"/gone/c" ();
-        ];
-      write_events global
-        [ draft ~ts:200. ~op:2 ~item:2 ~src:"/work/b" ~dest:"/gone/b" () ];
-      let ctx, _ = make_ctx ~now:5000. dir in
-      let items = Ledger.load ctx stores in
-      Alcotest.(check (list ids_t))
-        "order"
-        [ id 3; id 2; id 1 ]
-        (item_ids items);
-      Alcotest.(check (list string))
-        "each item keeps its own store"
-        [ local.root; global.root; local.root ]
-        (List.map (fun (i : Ledger.item) -> i.store.root) items))
-
-let test_load_writes_expiry_to_the_items_own_store_only () =
-  with_stores [ "local"; "global" ] (fun dir stores ->
-      let local = List.nth stores 0 and global = List.nth stores 1 in
-      let present = Filename.concat dir "present" in
-      Test_support.write_file present "x";
-      write_events local [ draft ~item:1 ~src:"/work/a" ~dest:present () ];
-      write_events global
-        [ draft ~op:2 ~item:2 ~src:"/work/b" ~dest:"/gone/b" () ];
-      let ctx, _ = make_ctx ~now:5000. dir in
-      ignore (Ledger.load ctx stores);
-      Alcotest.(check int)
-        "local log" 0
-        (count_kind Observed_expired (read_events local));
-      Alcotest.(check int)
-        "global log" 1
-        (count_kind Observed_expired (read_events global)))
-
-let test_load_of_no_stores_is_empty () =
-  with_stores [] (fun dir _ ->
-      let ctx, io = make_ctx ~now:5000. dir in
-      Alcotest.(check int) "items" 0 (List.length (Ledger.load ctx []));
-      Alcotest.(check (list string)) "no notes" [] (Test_support.lines io.err))
-
-let item_of ?(store = nowhere) events =
-  match Ledger.project store events with
+let item_of events =
+  match Ledger.project events with
   | [ i ] -> i
   | _ -> Alcotest.fail "expected one item"
 
@@ -506,24 +444,6 @@ let one_store_gen =
     let* ops, items = ids_gen in
     history_gen ~ops ~items)
 
-let s1 = store_at "/s1"
-let s2 = store_at "/s2"
-
-let two_store_items_gen =
-  G.(
-    let* ops, items = ids_gen in
-    let* h1 = history_gen ~ops ~items in
-    let+ h2 = history_gen ~ops ~items in
-    (h1, h2))
-
-let merged (h1, h2) =
-  Ledger.project s1 h1 @ Ledger.project s2 h2
-  |> List.stable_sort (fun (a : Ledger.item) b ->
-         Float.compare b.discarded_at a.discarded_at)
-
-let print_two (h1, h2) =
-  "store s1:\n" ^ print_history h1 ^ "\nstore s2:\n" ^ print_history h2
-
 let spec_status : Events.kind -> Ledger.status option = function
   | Discarded | Restore_failed -> Some Restorable
   | Restored -> Some Restored
@@ -531,7 +451,7 @@ let spec_status : Events.kind -> Ledger.status option = function
   | Observed_expired -> Some Expired
   | Discard_failed | Gc_ran -> None
 
-let project_model store (events : Events.t list) =
+let project_model (events : Events.t list) =
   let by_seq = List.sort (fun (a : Events.t) b -> compare a.seq b.seq) events in
   let of_item id =
     List.filter (fun (e : Events.t) -> e.event.item_id = Some id) by_seq
@@ -566,7 +486,6 @@ let project_model store (events : Events.t list) =
                    discarded_at = e.event.ts;
                    argv = e.event.argv;
                    status = latest;
-                   store;
                  } )
          | _ -> None)
   |> List.sort (fun (sa, (a : Ledger.item)) (sb, b) ->
@@ -576,21 +495,21 @@ let project_model store (events : Events.t list) =
 let project_matches_the_model =
   Test_support.qcheck "project matches the spec model for any history"
     one_store_gen ~print:print_history (fun events ->
-      Ledger.project s1 events = project_model s1 events)
+      Ledger.project events = project_model events)
 
-let key (i : Ledger.item) = (i.item_id, i.store.root)
+let key (i : Ledger.item) = i.item_id
 
 let rec non_increasing = function
   | a :: (b :: _ as rest) -> a >= b && non_increasing rest
   | _ -> true
 
 let ops_partition_items_by_op_and_store =
-  Test_support.qcheck "ops partition items by op and store, newest op first"
-    two_store_items_gen ~print:print_two (fun histories ->
-      let items = merged histories in
+  Test_support.qcheck "ops partition items by op, newest op first" one_store_gen
+    ~print:print_history (fun events ->
+      let items = project events in
       let ops = Ledger.ops items in
-      let op_key (o : Ledger.op) = (o.op_id, o.store.root) in
-      let same_op o (i : Ledger.item) = (i.op_id, i.store.root) = op_key o in
+      let op_key (o : Ledger.op) = o.op_id in
+      let same_op o (i : Ledger.item) = i.op_id = op_key o in
       List.sort compare
         (List.map key (List.concat_map (fun (o : Ledger.op) -> o.items) ops))
       = List.sort compare (List.map key items)
@@ -614,7 +533,7 @@ let resolve_target_finds_every_id_prefix =
   let gen =
     G.(
       let* events = one_store_gen in
-      let items = Ledger.project s1 events in
+      let items = Ledger.project events in
       let ids =
         List.map (fun (o : Ledger.op) -> o.op_id) (Ledger.ops items)
         @ item_ids items
@@ -626,7 +545,7 @@ let resolve_target_finds_every_id_prefix =
   Test_support.qcheck "an ID prefix resolves to every op and item it starts" gen
     ~print:(fun (h, p) -> print_history h ^ "\nprefix " ^ p)
     (fun (events, prefix) ->
-      let items = Ledger.project s1 events in
+      let items = Ledger.project events in
       let targets =
         List.map (fun o -> Ledger.Op o) (Ledger.ops items)
         @ List.map (fun i -> Ledger.Item i) items
@@ -656,13 +575,13 @@ let next_undo_model items =
 
 let next_undo_matches_the_model =
   Test_support.qcheck "next_undo is the newest op with a restorable item"
-    two_store_items_gen ~print:print_two (fun histories ->
-      let items = merged histories in
+    one_store_gen ~print:print_history (fun events ->
+      let items = project events in
       Ledger.next_undo items = next_undo_model items)
 
 let undo_walks_the_stack_newest_first =
   Test_support.qcheck "repeated undo visits each live op once, newest first"
-    two_store_items_gen ~print:print_two (fun histories ->
+    one_store_gen ~print:print_history (fun events ->
       let rec walk fuel items acc =
         match Ledger.next_undo items with
         | None -> List.rev acc
@@ -676,16 +595,16 @@ let undo_walks_the_stack_newest_first =
                  (fun (i : Ledger.item) ->
                    if undone i then { i with status = Restored } else i)
                  items)
-              ((op.op_id, op.store.root) :: acc)
+              (op.op_id :: acc)
       in
-      let items = merged histories in
+      let items = project events in
       let live =
         Ledger.ops items
         |> List.filter (fun (o : Ledger.op) ->
                List.exists
                  (fun (i : Ledger.item) -> i.status = Restorable)
                  o.items)
-        |> List.map (fun (o : Ledger.op) -> (o.op_id, o.store.root))
+        |> List.map (fun (o : Ledger.op) -> o.op_id)
       in
       walk (List.length items) items [] = live)
 
@@ -717,16 +636,10 @@ let () =
             `Quick test_load_skips_a_missing_db_silently_and_does_not_create_it;
           Alcotest.test_case "an existing store without a db gets none" `Quick
             test_load_does_not_create_a_db_in_an_existing_empty_store;
-          Alcotest.test_case "an unreadable store gets one note, the rest load"
-            `Quick test_load_notes_an_unreadable_store_once_and_loads_the_rest;
+          Alcotest.test_case "an unreadable store gets one note and no items"
+            `Quick test_load_notes_an_unreadable_store_once;
           Alcotest.test_case "a corrupt db gets one note and stays untouched"
             `Quick test_load_notes_a_corrupt_db_once_and_leaves_it_untouched;
-          Alcotest.test_case "merges stores newest first, each with its store"
-            `Quick test_load_merges_stores_newest_first_and_keeps_each_store;
-          Alcotest.test_case "expiry is written to the item's own store" `Quick
-            test_load_writes_expiry_to_the_items_own_store_only;
-          Alcotest.test_case "no stores load to no items" `Quick
-            test_load_of_no_stores_is_empty;
         ] );
       ("ops", [ ops_partition_items_by_op_and_store ]);
       ( "in_scope",

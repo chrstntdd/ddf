@@ -89,16 +89,13 @@ The guard and missing paths.
   [1]
   $ ddf -y nope
 
-A .ddf directory makes a local store. Reads from inside it merge the local and global stores. Reads from a parent directory see only the global store.
+DDF_HOME picks another store, and the summary names it.
 
-  $ mkdir -p repo/.ddf && cd repo && echo x > local.txt
-  $ run ddf local.txt
-  discarded 1 item → .ddf (op ID) · undo: ddf undo ID
-  $ cat .ddf/.gitignore
-  *
-  $ ddf list --anywhere | grep -c '^op '
-  3
-  $ cd ..
+  $ echo x > elsewhere.txt
+  $ (export DDF_HOME=$PWD/other; run ddf elsewhere.txt)
+  discarded 1 item → other (op ID) · undo: ddf undo ID
+  $ DDF_HOME=$PWD/other ddf list | grep -c '^op '
+  1
   $ ddf list --anywhere | grep -c '^op '
   2
 

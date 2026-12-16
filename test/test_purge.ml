@@ -159,14 +159,15 @@ let yes_skips_the_prompt_on_a_tty () =
         (List.exists (fun l -> String.ends_with ~suffix:"[y/N]" l) err);
       check_exists "removed" false d1)
 
-let yes_purges_every_restorable_item_across_two_stores () =
+let yes_purges_every_restorable_item () =
   Ts.with_tmp_dir (fun dir ->
       let work = Filename.concat dir "work" in
-      let local = Store.of_root Store.Local (Filename.concat work ".ddf") in
       let global = Store.of_root Store.Global (Filename.concat dir "xdg/ddf") in
-      List.iter (fun (s : Store.t) -> Ts.mkdir_p s.graveyard) [ local; global ];
-      let l1 = plant local ~op:ids_a ~item:item_1 ~src:(work ^ "/in-scope") in
-      let g1 =
+      Ts.mkdir_p global.graveyard;
+      let here =
+        plant global ~op:ids_a ~item:item_1 ~src:(work ^ "/in-scope")
+      in
+      let far =
         plant global ~op:ids_b ~item:item_2 ~src:"/somewhere/else/entirely"
       in
       let restored = plant global ~op:ids_b ~item:item_3 in
@@ -177,11 +178,11 @@ let yes_purges_every_restorable_item_across_two_stores () =
       let code, _, err = run ~yes:true ~env ~cwd:work [] in
       check_exit "ok" Ok code;
       Alcotest.check string_list "summary" [ "purged 2 items" ] err;
-      check_exists "local removed" false l1.dir;
-      check_exists "global removed" false g1.dir;
+      check_exists "in-scope removed" false here.dir;
+      check_exists "elsewhere removed" false far.dir;
       check_exists "restored item untouched" true restored.dir;
-      Alcotest.check string_list "local log" [ item_1 ] (purged_ids local);
-      Alcotest.check string_list "global log" [ item_2 ] (purged_ids global))
+      Alcotest.check string_list "log" [ item_1; item_2 ]
+        (List.sort compare (purged_ids global)))
 
 let an_op_prefix_purges_only_that_operations_items () =
   two_ops_in_one_store (fun dir store (d1, d2, d3) ->
@@ -409,8 +410,8 @@ let () =
         ] );
       ( "selection",
         [
-          case "-y purges every restorable item across two stores"
-            yes_purges_every_restorable_item_across_two_stores;
+          case "-y purges every restorable item"
+            yes_purges_every_restorable_item;
           case "an op prefix purges only that operation's items"
             an_op_prefix_purges_only_that_operations_items;
           case "an item prefix purges only that item"

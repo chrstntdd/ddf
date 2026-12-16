@@ -11,7 +11,6 @@ type session = {
   op_id : Ids.t;
   interactive : bool;
   yolo : bool;
-  guarded : Store.t list;
 }
 
 let missing_message = Unix.error_message Unix.ENOENT
@@ -113,7 +112,7 @@ let refusal arg reason =
     match reason with
     | Root | Home -> []
     | Store_dir -> [ Text "To empty the graveyard, use `ddf purge`." ]
-    | Cwd_or_ancestor | Home_toplevel | Git_root | Contains_store ->
+    | Cwd_or_ancestor | Home_toplevel | Git_root ->
         [
           Text "If you are sure, run:";
           Indented [ "ddf -y " ^ Report.shell_word arg ];
@@ -171,7 +170,7 @@ let discard_resolved s ~item_id ~arg src =
   else
     let reason =
       if s.yolo then None
-      else Guard.check ~home:s.ctx.home ~cwd:s.ctx.cwd ~stores:s.guarded src
+      else Guard.check ~home:s.ctx.home ~cwd:s.ctx.cwd ~store:s.store src
     in
     match reason with
     | Some reason -> refuse s ~item_id ~arg ~src reason
@@ -216,17 +215,7 @@ let summary (ctx : Ctx.t) (store : Store.t) ~short ~moved =
 
 let run_in_store (ctx : Ctx.t) store ~interactive ~yolo args db =
   let op_id = Ids.generate () in
-  let s =
-    {
-      ctx;
-      db;
-      store;
-      op_id;
-      interactive;
-      yolo;
-      guarded = store :: Store.readable ctx;
-    }
-  in
+  let s = { ctx; db; store; op_id; interactive; yolo } in
   let outcomes =
     List.rev (List.fold_left (fun acc a -> discard_one s a :: acc) [] args)
   in

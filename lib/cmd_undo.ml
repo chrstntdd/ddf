@@ -57,7 +57,8 @@ let failure_detail (item : Ledger.item) = function
       Printf.sprintf "%s exists and so does %s" item.src sibling
   | System msg -> msg
 
-let log (ctx : Ctx.t) ~op_id (item : Ledger.item) kind detail =
+let log (ctx : Ctx.t) (store : Store.t) ~op_id (item : Ledger.item) kind detail
+    =
   let draft : Events.draft =
     {
       ts = ctx.now ();
@@ -73,8 +74,7 @@ let log (ctx : Ctx.t) ~op_id (item : Ledger.item) kind detail =
     }
   in
   match
-    Result.join
-      (Events.with_db item.store.db (fun db -> Events.append db draft))
+    Result.join (Events.with_db store.db (fun db -> Events.append db draft))
   with
   | Ok () -> ()
   | Error msg ->
@@ -88,14 +88,14 @@ let log (ctx : Ctx.t) ~op_id (item : Ledger.item) kind detail =
                      at %s:"
                     (Events.kind_to_string kind)
                     (Paths.display ~cwd:ctx.cwd item.src)
-                    item.store.root);
+                    store.root);
                Indented [ msg ];
              ])
 
 let remove_item_dir (item : Ledger.item) =
   try Unix.rmdir (Filename.dirname item.dest) with Unix.Unix_error _ -> ()
 
-let restore_item ctx ~op_id (item : Ledger.item) =
+let restore_item ctx store ~op_id (item : Ledger.item) =
   match item.status with
   | Restored -> Unavailable Was_restored
   | Expired -> Unavailable Was_expired
@@ -104,10 +104,10 @@ let restore_item ctx ~op_id (item : Ledger.item) =
       let outcome = move item in
       (match outcome with
       | Restored placement ->
-          log ctx ~op_id item Events.Restored (detail_of placement);
+          log ctx store ~op_id item Events.Restored (detail_of placement);
           remove_item_dir item
       | Failed failure ->
-          log ctx ~op_id item Events.Restore_failed
+          log ctx store ~op_id item Events.Restore_failed
             (Some (failure_detail item failure))
       | Unavailable _ -> ());
       outcome
@@ -161,10 +161,10 @@ let report_outcome (ctx : Ctx.t) (item : Ledger.item) = function
         (Report.make "CANNOT RESTORE" [ Text (unavailable_text path why) ])
   | Failed failure -> Report.print ctx (failure_report ctx item failure)
 
-let restore_op (ctx : Ctx.t) ~op_id (op : Ledger.op) =
+let restore_op (ctx : Ctx.t) store ~op_id (op : Ledger.op) =
   List.fold_left
     (fun tally item ->
-      let outcome = restore_item ctx ~op_id item in
+      let outcome = restore_item ctx store ~op_id item in
       report_outcome ctx item outcome;
       match outcome with
       | Restored _ -> { tally with restored = tally.restored + 1 }
@@ -230,7 +230,6 @@ let by_op (items : Ledger.item list) : Ledger.op list =
         Ledger.op_id;
         argv = first.argv;
         discarded_at = first.discarded_at;
-        store = first.store;
         items = members;
       })
     op_ids
@@ -257,14 +256,15 @@ let summary (ctx : Ctx.t) short (op : Ledger.op) tally =
          (Render.ago ~now:(ctx.now ()) op.discarded_at))
 
 let run (ctx : Ctx.t) targets : Ctx.Exit_code.t =
-  let items = Ledger.load ctx (Store.readable ctx) in
+  let store = Store.resolve ctx in
+  let items = Ledger.load ctx store in
   let short = shorten items in
   let op_id = Ids.generate () in
   let ops, unresolved = selected_ops ctx items targets in
   let failed =
     List.fold_left
       (fun failed op ->
-        let tally = restore_op ctx ~op_id op in
+        let tally = restore_op ctx store ~op_id op in
         summary ctx short op tally;
         tally.failed || failed)
       unresolved ops

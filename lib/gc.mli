@@ -9,8 +9,11 @@ val maybe_spawn : Ctx.t -> Store.t -> unit
     and stdio on [/dev/null], and returns at once. Never raises. *)
 
 val purge_items :
-  Ctx.t -> Ledger.item list -> (Ledger.item * (unit, string) result) list
-(** For each item: checks that [dest] lies inside its store's graveyard, renames
+  Ctx.t ->
+  Store.t ->
+  Ledger.item list ->
+  (Ledger.item * (unit, string) result) list
+(** For each item: checks that [dest] lies inside the store's graveyard, renames
     [graveyard/<id>] to [graveyard/.purging/<id>], appends [Purged], then
     deletes the tree without following symlinks. *)
 

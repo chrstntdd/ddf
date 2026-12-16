@@ -208,52 +208,6 @@ let test_nothing_to_list_notes_on_stderr_and_exits_0 () =
       let _, _, wide = list ~anywhere:true fx in
       Alcotest.check strings "anywhere note" [ "nothing to restore" ] wide)
 
-let test_merges_the_local_and_global_stores_newest_first () =
-  T.with_tmp_dir (fun dir ->
-      let work = Filename.concat dir "work" in
-      let local = Store.of_root Local (Filename.concat work ".ddf") in
-      let global = Store.of_root Global (Filename.concat dir "xdg/ddf") in
-      let put (store : Store.t) ~ts ~op ~item ~name =
-        let dest = Filename.concat store.graveyard (item ^ "/" ^ name) in
-        T.write_file dest "x";
-        ok
-          (Events.with_db store.db (fun db ->
-               ok
-                 (Events.append db
-                    {
-                      ts;
-                      op_id = id op;
-                      item_id = Some (id item);
-                      kind = Discarded;
-                      src = Some (Filename.concat work name);
-                      dest = Some dest;
-                      actor = "user";
-                      cwd = work;
-                      argv = "ddf " ^ name;
-                      detail = None;
-                    })))
-      in
-      T.mkdir_p local.root;
-      put local ~ts:(now -. 600.) ~op:"8888000000000000"
-        ~item:"e5e5000000000000" ~name:"local.txt";
-      put global ~ts:(now -. 60.) ~op:"9999000000000000"
-        ~item:"f6f6000000000000" ~name:"global.txt";
-      let ctx, io =
-        T.ctx
-          ~env:[ ("XDG_DATA_HOME", Filename.concat dir "xdg") ]
-          ~now ~cwd:work ~home:dir ()
-      in
-      let code = Cmd_list.run ctx ~anywhere:false ~all:false in
-      Alcotest.check code_t "exit" Ok code;
-      Alcotest.check strings "stdout"
-        [
-          "op 9999 · 1m ago · expires in 2d 23h · ddf global.txt";
-          "  f6f6  global.txt";
-          "op 8888 · 10m ago · expires in 2d 23h · ddf local.txt";
-          "  e5e5  local.txt";
-        ]
-        (T.lines io.out))
-
 let () =
   Alcotest.run "List"
     [
@@ -273,7 +227,5 @@ let () =
             `Quick test_expired_item_disappears_and_is_logged_once;
           Alcotest.test_case "nothing to list notes on stderr and exits 0"
             `Quick test_nothing_to_list_notes_on_stderr_and_exits_0;
-          Alcotest.test_case "merges local and global stores newest first"
-            `Quick test_merges_the_local_and_global_stores_newest_first;
         ] );
     ]

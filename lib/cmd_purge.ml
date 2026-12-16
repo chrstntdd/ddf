@@ -31,7 +31,7 @@ let dedupe items =
   let seen = Hashtbl.create 16 in
   List.filter
     (fun (item : Ledger.item) ->
-      let key = (item.store.root, item.item_id) in
+      let key = item.item_id in
       let fresh = not (Hashtbl.mem seen key) in
       Hashtbl.replace seen key ();
       fresh)
@@ -65,12 +65,12 @@ let confirmed (ctx : Ctx.t) ~yes items =
        (plural (List.length items) "item")
        (plural ops "op"))
 
-let purge (ctx : Ctx.t) ~yes ~quiet items : Ctx.Exit_code.t =
+let purge (ctx : Ctx.t) store ~yes ~quiet items : Ctx.Exit_code.t =
   if not (confirmed ctx ~yes items) then (
     ctx.err "cancelled, nothing purged";
     Failed)
   else
-    let results = Gc.purge_items ctx items in
+    let results = Gc.purge_items ctx store items in
     let failures =
       List.filter_map
         (fun ((item : Ledger.item), result) ->
@@ -96,9 +96,8 @@ let purge (ctx : Ctx.t) ~yes ~quiet items : Ctx.Exit_code.t =
     if failures = [] then Ok else Failed
 
 let run_selected (ctx : Ctx.t) ~yes ~quiet targets : Ctx.Exit_code.t =
-  let items =
-    Ledger.load ctx (Store.readable ctx) |> List.filter is_restorable
-  in
+  let store = Store.resolve ctx in
+  let items = Ledger.load ctx store |> List.filter is_restorable in
   match select ctx items targets with
   | Error reports ->
       List.iter (Report.print ctx) reports;
@@ -106,7 +105,7 @@ let run_selected (ctx : Ctx.t) ~yes ~quiet targets : Ctx.Exit_code.t =
   | Ok [] ->
       ctx.err "nothing to purge";
       Ok
-  | Ok selected -> purge ctx ~yes ~quiet selected
+  | Ok selected -> purge ctx store ~yes ~quiet selected
 
 let run (ctx : Ctx.t) ~yes ~expired_only ~quiet targets : Ctx.Exit_code.t =
   match (expired_only, targets) with

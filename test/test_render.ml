@@ -14,8 +14,6 @@ let id prefix =
   | Some id -> id
   | None -> invalid_arg ("not hex: " ^ prefix)
 
-let store = Store.of_root Store.Global "/graveyard-root"
-
 let op ?(ago = minute) ~id:op_id ~argv items =
   let discarded_at = now -. ago in
   let item (status, item_id, src) =
@@ -28,16 +26,9 @@ let op ?(ago = minute) ~id:op_id ~argv items =
       discarded_at;
       argv;
       status;
-      store;
     }
   in
-  {
-    Ledger.op_id = id op_id;
-    argv;
-    discarded_at;
-    store;
-    items = List.map item items;
-  }
+  { Ledger.op_id = id op_id; argv; discarded_at; items = List.map item items }
 
 let render ?(all = false) ?(is_dir = fun _ -> false) ops =
   Render.list ~now ~cwd ~retention ~all ~is_dir ops

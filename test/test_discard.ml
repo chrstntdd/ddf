@@ -116,7 +116,7 @@ let test_moved_items_are_restorable_in_the_ledger () =
       T.write_file (w.cwd // "a.txt") "";
       T.write_file (w.cwd // "b.txt") "";
       let r = run w [ "a.txt"; "b.txt" ] in
-      let items = Ledger.load r.ctx [ Store.of_root Store.Env w.root ] in
+      let items = Ledger.load r.ctx (Store.of_root Store.Env w.root) in
       check_int "two items" 2 (List.length items);
       List.iter
         (fun (i : Ledger.item) ->
@@ -201,19 +201,16 @@ let test_summary_omits_the_store_for_the_global_store () =
         [ summary_line ~target:"" ~count:1 ~short:(short_op (data // "ddf")) ]
         r.err)
 
-let test_summary_names_a_local_store_relative_to_cwd () =
+let test_summary_names_a_ddf_home_store_relative_to_cwd () =
   with_world (fun w ->
       T.write_file (w.cwd // "a") "";
-      T.mkdir_p (w.cwd // ".ddf");
-      let r = run ~env:[] w [ "a" ] in
+      let r = run ~env:[ ("DDF_HOME", w.cwd // ".ddf") ] w [ "a" ] in
       check_strings "stderr"
         [
           summary_line ~target:" → .ddf" ~count:1
             ~short:(short_op (w.cwd // ".ddf"));
         ]
-        r.err;
-      check_string "gitignore" "*\n"
-        (T.read_file (w.cwd // ".ddf" // ".gitignore")))
+        r.err)
 
 let missing_report arg =
   [
@@ -278,7 +275,7 @@ let test_partial_failure_keeps_moved_items_and_exits_1 () =
 let test_a_failed_item_never_becomes_restorable () =
   with_world (fun w ->
       let r = run w [ "nope" ] in
-      let items = Ledger.load r.ctx [ Store.of_root Store.Env w.root ] in
+      let items = Ledger.load r.ctx (Store.of_root Store.Env w.root) in
       check_int "no items" 0 (List.length items))
 
 type guard_case = {
@@ -339,13 +336,6 @@ let guard_cases =
       reason = Guard.Store_dir;
       arg = "../store/notes.txt";
       setup = (fun w -> T.write_file (w.root // "notes.txt") "");
-      bypass = true;
-    };
-    {
-      name = "a directory that contains a store";
-      reason = Guard.Contains_store;
-      arg = "proj";
-      setup = (fun w -> T.mkdir_p (w.cwd // "proj" // ".ddf"));
       bypass = true;
     };
   ]
@@ -560,8 +550,8 @@ let () =
             test_summary_for_one_item_is_singular;
           case "omits the store for the global store"
             test_summary_omits_the_store_for_the_global_store;
-          case "names a local store relative to the cwd"
-            test_summary_names_a_local_store_relative_to_cwd;
+          case "names a DDF_HOME store relative to the cwd"
+            test_summary_names_a_ddf_home_store_relative_to_cwd;
         ] );
       ( "missing paths",
         [
