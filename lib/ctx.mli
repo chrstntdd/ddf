@@ -9,6 +9,9 @@ module Exit_code : sig
 
   val to_int : [< t ] -> int
   (** [`Ok] is 0, [`Failed] is 1, [`Usage] is 2. *)
+
+  val doc : t -> string
+  (** When ddf exits with this code, as [--help] shows it. *)
 end
 
 type t = {

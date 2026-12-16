@@ -3,14 +3,10 @@ open Cmdliner
 let version = "0.1.0"
 
 let exits =
-  [
-    Cmd.Exit.info 0 ~doc:"on success, or when there was nothing to do.";
-    Cmd.Exit.info 1
-      ~doc:
-        "when an item failed, or ddf refused: a protected path, or a purge \
-         that was not confirmed.";
-    Cmd.Exit.info 2 ~doc:"on a usage error.";
-  ]
+  List.map
+    (fun code ->
+      Cmd.Exit.info (Ctx.Exit_code.to_int code) ~doc:(Ctx.Exit_code.doc code))
+    [ `Ok; `Failed; `Usage ]
 
 let description paragraphs =
   `S Manpage.s_description :: List.map (fun p -> `P p) paragraphs

@@ -3,6 +3,13 @@ module Exit_code = struct
   type outcome = [ `Ok | `Failed ]
 
   let to_int : [< t ] -> int = function `Ok -> 0 | `Failed -> 1 | `Usage -> 2
+
+  let doc : t -> string = function
+    | `Ok -> "on success, or when there was nothing to do."
+    | `Failed ->
+        "when an item failed, or ddf refused: a protected path, or a purge \
+         that was not confirmed."
+    | `Usage -> "on a usage error."
 end
 
 type t = {
