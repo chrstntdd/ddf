@@ -23,5 +23,7 @@
  (name test_lint)
  (package test)
  (deps
+  %{project_root}/README.md
+  %{project_root}/docs/undo-stack.md
   (glob_files %{project_root}/lib/*.ml))
  (libraries lib alcotest str))

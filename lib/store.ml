@@ -21,7 +21,7 @@ let is_macos =
         name = "Darwin")
 
 let global_root (ctx : Ctx.t) =
-  match non_empty (ctx.getenv "XDG_DATA_HOME") with
+  match non_empty (Env.get ctx Env.xdg_data_home) with
   | Some xdg -> Filename.concat xdg "ddf"
   | None ->
       let data =
@@ -32,7 +32,7 @@ let global_root (ctx : Ctx.t) =
       Filename.concat data "ddf"
 
 let resolve (ctx : Ctx.t) =
-  match non_empty (ctx.getenv "DDF_HOME") with
+  match non_empty (Env.get ctx Env.ddf_home) with
   | Some root when Filename.is_relative root ->
       of_root Env (Filename.concat ctx.cwd root)
   | Some root -> of_root Env root
@@ -60,9 +60,11 @@ let ensure store =
                   store.root);
              Indented [ Unix.error_message err ];
              Text
-               "Hint: Point DDF_HOME at a writable directory on the same \
-                volume as your files:";
-             Indented [ "export DDF_HOME=$PWD/.ddf" ];
+               (Printf.sprintf
+                  "Hint: Point %s at a writable directory on the same volume \
+                   as your files:"
+                  Env.ddf_home.name);
+             Indented [ Printf.sprintf "export %s=$PWD/.ddf" Env.ddf_home.name ];
            ])
 
 let label store =

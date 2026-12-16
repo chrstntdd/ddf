@@ -69,7 +69,9 @@ let cross_volume arg =
               files within one volume, which is what keeps a discard instant."
              arg);
         Text
-          "Hint: Point DDF_HOME at a directory on the same volume as the path.";
+          (Printf.sprintf
+             "Hint: Point %s at a directory on the same volume as the path."
+             Env.ddf_home.name);
       ]
 
 let unlogged ~arg ~src ~dest e =

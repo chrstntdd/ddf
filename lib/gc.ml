@@ -245,7 +245,7 @@ let is_due_for_gc (ctx : Ctx.t) (store : Store.t) =
   | Ok None | Error _ -> true
 
 let gc_environment root =
-  let overrides = [ ("DDF_HOME", root); ("DDF_GC", "1") ] in
+  let overrides = [ (Env.ddf_home.name, root); (Env.ddf_gc.name, "1") ] in
   let overridden entry =
     List.exists
       (fun (name, _) -> String.starts_with ~prefix:(name ^ "=") entry)

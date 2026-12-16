@@ -121,12 +121,9 @@ let info =
   Cmd.info "ddf" ~version ~exits
     ~doc:"Discard files fast, and restore them for 3 days."
     ~envs:
-      [
-        Cmd.Env.info "DDF_HOME"
-          ~doc:
-            "The store to use. Set it to a writable directory on the same \
-             volume as the files you discard.";
-      ]
+      (List.map
+         (fun (v : Env.t) -> Cmd.Env.info v.name ~doc:v.doc)
+         Env.documented)
     ~man:
       ([
          `S Manpage.s_synopsis;
@@ -170,7 +167,7 @@ let dispatch ctx : Command.t -> _ = function
   | Purge { yes; anywhere; targets } -> Cmd_purge.run ctx ~yes ~anywhere targets
 
 let main (ctx : Ctx.t) argv =
-  if ctx.getenv "DDF_GC" = Some "1" then
+  if Env.get ctx Env.ddf_gc = Some "1" then
     match Gc.run_expired ctx (Store.resolve ctx) with
     | Ok _ -> Ctx.Exit_code.to_int `Ok
     | Error _ -> Ctx.Exit_code.to_int `Failed
