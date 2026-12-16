@@ -3,7 +3,16 @@ open! Import
 type kind = Env | Global
 type t = { kind : kind; root : string; db : string; graveyard : string }
 
+(* Every path ddf records under the store starts with [root], and purge checks
+   a recorded path against it by string, so one store must have one spelling:
+   [realpath] when the root exists, else its deepest existing ancestor's. *)
+let canonical root =
+  match Unix.realpath root with
+  | real -> real
+  | exception Unix.Unix_error _ -> Paths.resolve_lenient ~cwd:"/" root
+
 let of_root kind root =
+  let root = canonical root in
   {
     kind;
     root;

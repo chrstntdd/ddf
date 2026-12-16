@@ -2,15 +2,18 @@
 
 type kind = Env  (** from [$DDF_HOME] *) | Global
 
-type t = {
+type t = private {
   kind : kind;
   root : string;
+      (** Canonical: two spellings of one directory give the same [root]. *)
   db : string;  (** [root/ddf.db] *)
   graveyard : string;  (** [root/graveyard] *)
 }
 
 val of_root : kind -> string -> t
-(** Builds the record from a root path. Touches nothing on disk. *)
+(** Builds the record from an absolute root path, canonicalized with [realpath]
+    (or [Paths.resolve_lenient] when the root does not exist yet). Creates
+    nothing. *)
 
 val global_root : Ctx.t -> string
 (** [$XDG_DATA_HOME/ddf] when set, else [~/Library/Application Support/ddf] on
