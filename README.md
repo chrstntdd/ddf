@@ -77,57 +77,25 @@ ddf $(fd -t d -d 3 -a --no-ignore --prune node_modules)
 
 ## Setup
 
-1. [Install `opam`](https://opam.ocaml.org/doc/Install.html).
+1. [Install `opam`](https://opam.ocaml.org/doc/Install.html) 2.2 or later.
 
-   Opam will be used to install dependencies. One such dependency is `dune`, the build tool.
-
-   You may have `dune` locally on your own system, but for consistency, we will use `opam exec` to run dune within the context of the local switch.
-
-2. Create a local switch with `opam`
+2. Create a local switch on OCaml 5.5.2 with the build, test and editor dependencies:
 
    ```shell
-   opam switch create . --deps-only --with-test
+   opam switch create . 5.5.2 --deps-only --with-test --with-dev-setup
    ```
 
-   This command will read all the `*.opam` files and download all dependencies.
+   `--with-dev-setup` installs `ocamlformat`, `ocaml-lsp-server` and `utop` into the switch. The switch lives in `_opam/`, and opam selects it whenever you are inside this directory.
 
-   You will be prompted along the process.
+3. Build the CLI:
 
-3. Build CLI with `dune` from the local switch
    ```shell
    opam exec -- dune build bin
    ```
-4. Verify `ddf.exe`
 
-   ```shell
-   eza --tree ./_build/default
-   ```
+   The binary lands at `./_build/default/bin/main.exe`, installed as `ddf`.
 
-   ```text
-   ./_build/default
-   ├── bin
-   │  ├── ddf.exe # 👈
-   │  ├── ddf.ml
-   │  └── ddf.mli
-   ├── ddf.dune-package
-   ├── ddf.install
-   ├── ddf.opam
-   ├── lib
-   │  ├── lib.a
-   │  ├── lib.cma
-   │  ├── lib.cmxa
-   │  ├── lib.cmxs
-   │  └── lib.ml
-   ├── test
-   │  ├── test.exe
-   │  ├── test.ml
-   │  └── test.mli
-   ├── test.dune-package
-   ├── test.install
-   └── test.opam
-   ```
-
-For production, be sure to include the release flag:
+For production, build with the release profile:
 
 ```shell
 opam exec -- dune build --profile release bin
@@ -138,8 +106,32 @@ opam exec -- dune build --profile release bin
 Run `dune` in watch mode to get a fast development feedback loop.
 
 ```shell
-opam exec -- dune exec bin/ddf.exe --watch -- --help
+opam exec -- dune exec ddf --watch -- --help
 ```
+
+### Editor
+
+Any editor with an OCaml LSP client picks up `ocamllsp` from the local switch. In VS Code, install the OCaml Platform extension and select the `_opam` sandbox. `dune build @check` also writes `compile_commands.json` for `clangd` to read the C stubs in `lib/fs_stubs.c`.
+
+### Formatting
+
+`.ocamlformat` pins ocamlformat 0.30.0. Format everything in place with:
+
+```shell
+opam exec -- dune fmt
+```
+
+### Dependencies
+
+`dune-project` is the source of truth; `ddf.opam` is generated from it. After editing the `depends` list, regenerate and reinstall:
+
+```shell
+opam exec -- dune build @opam
+opam exec -- dune promote
+opam install . --deps-only --with-test --with-dev-setup
+```
+
+CI fails when the formatting or `ddf.opam` drift from these sources.
 
 ## Testing
 
@@ -149,24 +141,26 @@ opam exec -- dune exec bin/ddf.exe --watch -- --help
 opam exec -- dune runtest
 ```
 
+A passing run prints nothing. A failing suite prints its full Alcotest report and the qcheck seed. Replay the same property inputs with `QCHECK_SEED=<seed> opam exec -- dune runtest --force`.
+
 ## Execution
 
 Once the built with `dune`, you can invoke the executable directly:
 
 ```shell
-./_build/default/bin/ddf.exe --help
+./_build/default/bin/main.exe --help
 ```
 
 or with `dune`
 
 ```shell
-opam exec -- dune exec bin/ddf.exe -- --help
+opam exec -- dune exec ddf -- --help
 ```
 
-If you are consuming the binary from the build artifacts, ensure you allow the `ddf.exe` to be executable:
+If you are consuming the binary from the build artifacts, ensure you allow the `main.exe` to be executable:
 
 ```shell
-chmod +x ddf.exe
+chmod +x main.exe
 ```
 
 ## Installation
@@ -180,10 +174,10 @@ Install from release page for your environment. Be mindful of the platform archi
 
 On MacOS, extract the binary to a directory you prefer, like `~/bin`.
 
-Rename the file to drop the .exe
+Rename the file to `ddf`
 
 ```shell
-mv ./ddf.exe ddf
+mv ./main.exe ddf
 ```
 
 Allow the application to be executable

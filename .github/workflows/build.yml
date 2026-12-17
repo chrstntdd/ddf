@@ -2,29 +2,50 @@ name: CI
 
 on: [push]
 
+permissions:
+  contents: read
+
+# actions/checkout runs `git init`, which otherwise prints a hint about
+# the default branch name on every job.
+env:
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
 jobs:
   build:
     runs-on: ubuntu-latest
-
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-        ocaml-compiler:
-          - "5.1.1"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up OCaml
         uses: ./.github/actions/setup-ocaml
         with:
-          ocaml-compiler: ${{ matrix.ocaml-compiler }}
           with-test: true
+
+      - name: Type-check every target, as editors do
+        run: opam exec -- dune build @check
 
       - name: Unit tests
         run: opam exec -- dune runtest
 
       - name: Build CLI bin
         run: opam exec -- dune build --profile release bin
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up OCaml
+        uses: ./.github/actions/setup-ocaml
+        with:
+          extra-packages: ocamlformat.0.30.0
+
+      - name: Check formatting
+        run: opam exec -- dune build @fmt
+
+      - name: Check ddf.opam matches dune-project
+        run: opam exec -- dune build @opam

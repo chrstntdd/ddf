@@ -237,7 +237,7 @@ let says_expired_in_the_header_past_retention () =
 let renders_no_lines_for_no_ops () = check_lines [] (render [])
 
 let () =
-  Alcotest.run "Render"
+  Test_support.run "Render"
     [
       ("ago", List.map (time_case check_ago) ago_cases);
       ("expires_in", List.map (time_case check_expires_in) expires_in_cases);

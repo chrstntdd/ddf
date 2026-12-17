@@ -7,10 +7,18 @@ description: >-
 inputs:
   ocaml-compiler:
     description: OCaml compiler version
-    required: true
+    default: "5.5.2"
   with-test:
     description: Also install test dependencies
     default: "false"
+  extra-packages:
+    description: Extra opam packages to install into the switch
+    default: ""
+
+outputs:
+  ocaml-compiler:
+    description: The compiler version the switch was set up with
+    value: ${{ inputs.ocaml-compiler }}
 
 runs:
   using: composite
@@ -24,15 +32,15 @@ runs:
 
     - name: Restore opam switch
       id: cache
-      uses: actions/cache@v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.opam
           ~/.opam-bin
           _opam
-        key: opam-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.image }}-${{ inputs.ocaml-compiler }}-test-${{ inputs.with-test }}-${{ steps.key.outputs.month }}-${{ hashFiles('*.opam') }}
+        key: opam-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.image }}-${{ inputs.ocaml-compiler }}-test-${{ inputs.with-test }}-extra-${{ inputs.extra-packages }}-${{ steps.key.outputs.month }}-${{ hashFiles('*.opam') }}
         restore-keys: |
-          opam-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.image }}-${{ inputs.ocaml-compiler }}-test-${{ inputs.with-test }}-${{ steps.key.outputs.month }}-
+          opam-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.image }}-${{ inputs.ocaml-compiler }}-test-${{ inputs.with-test }}-extra-${{ inputs.extra-packages }}-${{ steps.key.outputs.month }}-
 
     # An exact hit holds the switch with every dep, so only opam itself is
     # missing; setup-ocaml would spend ~1 min on apt packages and a repo fetch.
@@ -41,11 +49,18 @@ runs:
       shell: bash
       run: echo "$HOME/.opam-bin" >> "$GITHUB_PATH"
 
+    # setup-ocaml apt-installs darcs and mercurial against the image's stale
+    # index, fails, then retries after an update, leaving a notice on the run.
+    - name: Refresh apt index
+      if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update -qq > /dev/null
+
     # Its own cache is off: it saves before deps are installed, so warm runs
     # would still build dune and every dep.
     - name: Set up OCaml ${{ inputs.ocaml-compiler }}
       if: steps.cache.outputs.cache-hit != 'true'
-      uses: ocaml/setup-ocaml@v3
+      uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
       with:
         ocaml-compiler: ${{ inputs.ocaml-compiler }}
         cache: false
@@ -55,5 +70,6 @@ runs:
       shell: bash
       run: |
         opam install . --deps-only ${{ inputs.with-test == 'true' && '--with-test' || '' }}
+        if [ -n "${{ inputs.extra-packages }}" ]; then opam install ${{ inputs.extra-packages }}; fi
         mkdir -p ~/.opam-bin
         cp "$(command -v opam)" ~/.opam-bin/opam

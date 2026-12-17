@@ -104,7 +104,7 @@ let an_id_outside_all_gets_a_prefix_none_of_all_shares =
       && not (List.exists (starts_with s) all))
 
 let () =
-  Alcotest.run "Ids"
+  Test_support.run "Ids"
     [
       ( "ids",
         [

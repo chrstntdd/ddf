@@ -40,7 +40,7 @@ let wraps_text_at_80_columns_and_never_wraps_snippets () =
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
-  Alcotest.run "Report"
+  Test_support.run "Report"
     [
       ( "render",
         [

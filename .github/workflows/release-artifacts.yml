@@ -5,34 +5,41 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
+# actions/checkout runs `git init`, which otherwise prints a hint about
+# the default branch name on every job.
+env:
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
 jobs:
   release:
     strategy:
       fail-fast: false
       matrix:
         include:
-          # arm specific build
           - os: macos-latest
             arch: arm64
           - os: ubuntu-latest
             arch: amd64
-    env:
-      OCAML_VERSION: "5.1.1"
     runs-on: ${{ matrix.os }}
     steps:
       - name: 🆕 Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: 🐫 Set up OCaml@${{ env.OCAML_VERSION }}
+      - name: 🐫 Set up OCaml
+        id: ocaml
         uses: ./.github/actions/setup-ocaml
-        with:
-          ocaml-compiler: ${{ env.OCAML_VERSION }}
 
       - name: 🏜️ Build CLI bin with dune
         run: opam exec -- dune build --profile release bin
 
       - name: 📤 Upload CLI bin
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ddf-${{ env.OCAML_VERSION }}-${{ matrix.os }}-${{ matrix.arch }}
-          path: ./_build/default/bin/ddf.exe
+          name: ddf-${{ steps.ocaml.outputs.ocaml-compiler }}-${{ matrix.os }}-${{ matrix.arch }}
+          path: ./_build/default/bin/main.exe
+          if-no-files-found: error

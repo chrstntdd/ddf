@@ -489,7 +489,7 @@ let test_concurrent_processes_append_without_losing_events () =
       done)
 
 let () =
-  Alcotest.run "Events"
+  Test_support.run "Events"
     [
       ( "kind",
         [

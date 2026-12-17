@@ -176,10 +176,10 @@ let gc_pass ctx (store : Store.t) db =
   |> Ledger.restorable Everywhere
   |> List.filter (is_due ctx)
   |> List.iter (fun (item : Ledger.item) ->
-         record (Paths.to_string item.dest) (purge_in ctx db store ~op_id item));
+      record (Paths.to_string item.dest) (purge_in ctx db store ~op_id item));
   expired_orphans ctx store known
   |> List.iter (fun id ->
-         record (Ids.to_string id) (purge_orphan ctx db store ~op_id id));
+      record (Ids.to_string id) (purge_orphan ctx db store ~op_id id));
   (match Events.append db (gc_ran_event ctx ~op_id) with
   | Ok () -> ()
   | Error msg ->

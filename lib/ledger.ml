@@ -96,9 +96,9 @@ let project_with_latest events =
           :: acc)
     entries []
   |> List.sort (fun (seq_a, { item = a; _ }) (seq_b, { item = b; _ }) ->
-         match Float.compare b.discarded_at a.discarded_at with
-         | 0 -> Int.compare seq_b seq_a
-         | c -> c)
+      match Float.compare b.discarded_at a.discarded_at with
+      | 0 -> Int.compare seq_b seq_a
+      | c -> c)
   |> List.map snd
 
 let project events = List.map (fun p -> p.item) (project_with_latest events)
@@ -145,8 +145,7 @@ let load (ctx : Ctx.t) (store : Store.t) : view =
     let read db =
       Events.all db
       |> Result.map (fun events ->
-             project_with_latest events
-             |> List.map (check_restorable ctx store db))
+          project_with_latest events |> List.map (check_restorable ctx store db))
     in
     let note msg =
       Report.print ctx
@@ -191,24 +190,24 @@ let group_by_op items =
   in
   List.rev order
   |> List.filter_map (fun op_id ->
-         Ids.Table.find_opt groups op_id
-         |> Option.map (fun ((first : item), rest) ->
-                let items = first :: List.rev rest in
-                {
-                  op_id;
-                  argv = first.argv;
-                  discarded_at =
-                    List.fold_left
-                      (fun acc (i : item) -> Float.min acc i.discarded_at)
-                      first.discarded_at items;
-                  items;
-                }))
+      Ids.Table.find_opt groups op_id
+      |> Option.map (fun ((first : item), rest) ->
+          let items = first :: List.rev rest in
+          {
+            op_id;
+            argv = first.argv;
+            discarded_at =
+              List.fold_left
+                (fun acc (i : item) -> Float.min acc i.discarded_at)
+                first.discarded_at items;
+            items;
+          }))
 
 let ops items =
   group_by_op items
   |> List.map (fun op -> { op with items = List.rev op.items })
   |> List.stable_sort (fun (a : op) (b : op) ->
-         Float.compare b.discarded_at a.discarded_at)
+      Float.compare b.discarded_at a.discarded_at)
 
 let of_events events : view = project events
 

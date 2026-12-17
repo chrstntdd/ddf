@@ -628,7 +628,7 @@ let an_item_discarded_through_another_spelling_expires () =
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
-  Alcotest.run "Gc"
+  Test_support.run "Gc"
     [
       ( "expiry",
         [

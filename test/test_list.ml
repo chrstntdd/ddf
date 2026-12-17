@@ -199,7 +199,7 @@ let test_nothing_to_list_notes_on_stderr_and_exits_0 () =
       Alcotest.check strings "anywhere note" [ "nothing to restore" ] wide)
 
 let () =
-  Alcotest.run "List"
+  Test_support.run "List"
     [
       ( "list",
         [

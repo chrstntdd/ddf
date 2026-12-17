@@ -92,5 +92,47 @@ let id_gen =
   in
   Option.get (Ddf.Ids.of_string (head ^ tail))
 
+let seed =
+  match Sys.getenv_opt "QCHECK_SEED" with
+  | Some s -> int_of_string s
+  | None ->
+      Random.self_init ();
+      Random.int 1_000_000_000
+
 let qcheck ?(count = 300) name gen ?print prop =
-  QCheck_alcotest.to_alcotest (QCheck2.Test.make ~name ~count ?print gen prop)
+  QCheck_alcotest.to_alcotest
+    ~rand:(Random.State.make [| seed |])
+    (QCheck2.Test.make ~name ~count ?print gen prop)
+
+let with_output_to fd f =
+  let saved_out = Unix.dup Unix.stdout and saved_err = Unix.dup Unix.stderr in
+  Unix.dup2 fd Unix.stdout;
+  Unix.dup2 fd Unix.stderr;
+  Fun.protect f ~finally:(fun () ->
+      Format.pp_print_flush Format.std_formatter ();
+      Format.pp_print_flush Format.err_formatter ();
+      flush_all ();
+      Unix.dup2 saved_out Unix.stdout;
+      Unix.dup2 saved_err Unix.stderr;
+      Unix.close saved_out;
+      Unix.close saved_err)
+
+let run name suites =
+  let log = Filename.temp_file "ddf-alcotest" ".log" in
+  let passed =
+    let fd = Unix.openfile log [ O_WRONLY; O_TRUNC ] 0o600 in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        with_output_to fd (fun () ->
+            match Alcotest.run ~and_exit:false name suites with
+            | () -> true
+            | exception Alcotest.Test_error -> false))
+  in
+  let output = read_file log in
+  Sys.remove log;
+  if not passed then (
+    print_string output;
+    Printf.printf "Rerun with QCHECK_SEED=%d to replay the property tests.\n"
+      seed;
+    exit 1)
