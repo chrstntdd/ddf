@@ -1,0 +1,3 @@
+(executable
+ (name deslop_ir)
+ (libraries compiler-libs.common))
