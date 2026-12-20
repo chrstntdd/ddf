@@ -124,7 +124,11 @@ let test_load_expiry_event_carries_the_context () =
       in
       match expired with
       | [ { event; _ } ] ->
-          Alcotest.check ids_t "op_id is the item's op" (id 2) event.op_id;
+          (* op_id is one per invocation: the load that noticed, not the
+             discard. The item_id ties the event to its item. *)
+          Alcotest.(check bool)
+            "op_id is the noticing invocation's, not the item's op" false
+            (Ids.equal (id 2) event.op_id);
           Alcotest.(check (option ids_t)) "item_id" (Some (id 12)) event.item_id;
           Alcotest.(check (float 0.)) "ts is ctx.now" 5000. event.ts;
           Alcotest.(check string) "cwd" dir event.cwd;
