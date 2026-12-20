@@ -1,30 +1,47 @@
 open! Import
 
-type exec = string -> (unit, string) result
+type 'e exec = string -> (unit, 'e) result
 
 let ( let* ) = Result.bind
 
-(* Today's behavior, moved here unchanged from Events. *)
 let savepoint exec name f =
   let* () = exec ("SAVEPOINT " ^ name) in
+  let undo () =
+    match
+      Result.bind
+        (exec ("ROLLBACK TO " ^ name))
+        (fun () -> exec ("RELEASE " ^ name))
+    with
+    | Ok () -> ()
+    | Error _ -> ignore (exec "ROLLBACK")
+  in
   match f () with
-  | Ok _ as ok ->
-      let* () = exec ("RELEASE " ^ name) in
-      ok
+  | exception e ->
+      undo ();
+      raise e
   | Error _ as error ->
-      ignore (exec ("ROLLBACK TO " ^ name));
-      ignore (exec ("RELEASE " ^ name));
+      undo ();
       error
+  | Ok _ as ok -> (
+      match exec ("RELEASE " ^ name) with
+      | Ok () -> ok
+      | Error e ->
+          undo ();
+          Error e)
 
 let immediate exec f =
   let* () = exec "BEGIN IMMEDIATE" in
+  let rollback () = ignore (exec "ROLLBACK") in
   match f () with
-  | Ok _ as ok ->
-      let* () = exec "COMMIT" in
-      ok
-  | Error _ as error ->
-      ignore (exec "ROLLBACK");
-      error
   | exception e ->
-      ignore (exec "ROLLBACK");
+      rollback ();
       raise e
+  | Error _ as error ->
+      rollback ();
+      error
+  | Ok _ as ok -> (
+      match exec "COMMIT" with
+      | Ok () -> ok
+      | Error e ->
+          rollback ();
+          Error e)

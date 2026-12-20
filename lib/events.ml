@@ -159,20 +159,37 @@ let upgrade db =
     | true, true -> ());
     exec_ok db (Printf.sprintf "PRAGMA user_version = %d" schema_version))
 
-let in_transaction db f =
-  exec_ok db "BEGIN IMMEDIATE";
+(* Statement errors for the migration, keeping BUSY apart so that
+   configure_retrying can retry it. *)
+let exec_classified db sql =
+  match Sqlite3.exec db sql with
+  | Sqlite3.Rc.OK -> Ok ()
+  | (BUSY | LOCKED) as rc ->
+      Error (`Busy (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db))
+  | rc -> Error (`Failed (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db))
+  | exception Sqlite3.Error msg -> Error (`Failed msg)
+
+let classify f =
   match f () with
-  | () -> exec_ok db "COMMIT"
-  | exception e ->
-      ignore (Sqlite3.exec db "ROLLBACK");
-      raise e
+  | () -> Ok ()
+  | exception Busy msg -> Error (`Busy msg)
+  | exception Failure msg -> Error (`Failed msg)
+  | exception Sqlite3.Error msg -> Error (`Failed msg)
+
+let upgrade_in_transaction db =
+  match
+    Txn.immediate (exec_classified db) (fun () ->
+        classify (fun () -> upgrade db))
+  with
+  | Ok () -> ()
+  | Error (`Busy msg) -> raise (Busy msg)
+  | Error (`Failed msg) -> failwith msg
 
 let configure db =
   Sqlite3.busy_timeout db busy_timeout_ms;
   refuse_newer_schema db;
   exec_ok db "PRAGMA journal_mode=WAL";
-  if user_version db < schema_version then
-    in_transaction db (fun () -> upgrade db)
+  if user_version db < schema_version then upgrade_in_transaction db
 
 (* Two processes setting up a fresh file at once can fail with BUSY even with
    busy_timeout set, so setup retries until the deadline. *)
@@ -240,30 +257,19 @@ let run_insert db sql values =
    there. A savepoint makes the two inserts one commit, inside or outside an
    enclosing transaction. *)
 let with_op db d insert_event =
-  let ( let* ) = Result.bind in
   let exec sql =
     match Sqlite3.exec db sql with
     | Sqlite3.Rc.OK -> Ok ()
     | rc -> Error (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db)
     | exception Sqlite3.Error msg -> Error msg
   in
-  let* () = exec "SAVEPOINT append" in
-  let result =
-    let* _ =
-      run_insert db
-        "INSERT OR IGNORE INTO ops (op_id, cwd, argv) VALUES (?, ?, ?)"
-        Sqlite3.Data.[ TEXT (Ids.to_string d.op_id); TEXT d.cwd; TEXT d.argv ]
-    in
-    insert_event ()
-  in
-  match result with
-  | Ok _ ->
-      let* () = exec "RELEASE append" in
-      result
-  | Error _ ->
-      ignore (exec "ROLLBACK TO append");
-      ignore (exec "RELEASE append");
-      result
+  Txn.savepoint exec "append" (fun () ->
+      Result.bind
+        (run_insert db
+           "INSERT OR IGNORE INTO ops (op_id, cwd, argv) VALUES (?, ?, ?)"
+           Sqlite3.Data.
+             [ TEXT (Ids.to_string d.op_id); TEXT d.cwd; TEXT d.argv ])
+        (fun _ -> insert_event ()))
 
 let append db d =
   with_op db d (fun () ->
