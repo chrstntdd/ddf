@@ -60,8 +60,16 @@ let make (ctx : Ctx.t) ~op_id ?item_id ?src ?dest ?detail kind =
 type t = { seq : int; event : draft }
 type db = Sqlite3.db
 
-let schema =
-  {|CREATE TABLE IF NOT EXISTS events (
+let ops_table =
+  {|CREATE TABLE ops (
+  op_id TEXT NOT NULL PRIMARY KEY,
+  cwd   TEXT NOT NULL,
+  argv  TEXT NOT NULL
+)|}
+
+let events_table name =
+  Printf.sprintf
+    {|CREATE TABLE %s (
   seq     INTEGER PRIMARY KEY,
   ts      REAL    NOT NULL,
   op_id   TEXT    NOT NULL,
@@ -69,11 +77,31 @@ let schema =
   kind    TEXT    NOT NULL,
   src     TEXT,
   dest    TEXT,
-  cwd     TEXT    NOT NULL,
-  argv    TEXT    NOT NULL,
   detail  TEXT
-);
-CREATE INDEX IF NOT EXISTS events_item_id ON events (item_id)|}
+)|}
+    name
+
+let events_index = "CREATE INDEX events_item_id ON events (item_id)"
+
+let schema =
+  String.concat ";\n" [ ops_table; events_table "events"; events_index ]
+
+(* Version 1 kept cwd and argv on every event. Copy each op's first values into
+   ops, then rebuild events without those columns: SQLite cannot drop a NOT NULL
+   column in place. Seqs are copied as they are. *)
+let migrate_v1 =
+  String.concat ";\n"
+    [
+      ops_table;
+      "INSERT OR IGNORE INTO ops (op_id, cwd, argv) SELECT op_id, cwd, argv \
+       FROM events ORDER BY seq";
+      events_table "events_v2";
+      "INSERT INTO events_v2 SELECT seq, ts, op_id, item_id, kind, src, dest, \
+       detail FROM events";
+      "DROP TABLE events";
+      "ALTER TABLE events_v2 RENAME TO events";
+      events_index;
+    ]
 
 let busy_timeout_ms = 5000
 
@@ -88,7 +116,7 @@ let check db rc =
 
 let exec_ok db sql = check db (Sqlite3.exec db sql)
 let close db = ignore (Sqlite3.db_close db)
-let schema_version = 1
+let schema_version = 2
 
 let user_version db =
   let current = ref 0 in
@@ -108,13 +136,43 @@ let refuse_newer_schema db =
           version %d. Upgrade ddf."
          found schema_version)
 
+let has_table db name =
+  let found = ref false in
+  check db
+    (Sqlite3.exec db
+       ~cb:(fun _ _ -> found := true)
+       (Printf.sprintf
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '%s'"
+          name));
+  !found
+
+(* Runs under BEGIN IMMEDIATE, so of several processes opening one old log, the
+   first migrates it and the others find it current. The table layout decides
+   the step, not only user_version, so a v1 log whose version was never set
+   still migrates. *)
+let upgrade db =
+  refuse_newer_schema db;
+  if user_version db < schema_version then (
+    (match (has_table db "events", has_table db "ops") with
+    | false, _ -> exec_ok db schema
+    | true, false -> exec_ok db migrate_v1
+    | true, true -> ());
+    exec_ok db (Printf.sprintf "PRAGMA user_version = %d" schema_version))
+
+let in_transaction db f =
+  exec_ok db "BEGIN IMMEDIATE";
+  match f () with
+  | () -> exec_ok db "COMMIT"
+  | exception e ->
+      ignore (Sqlite3.exec db "ROLLBACK");
+      raise e
+
 let configure db =
   Sqlite3.busy_timeout db busy_timeout_ms;
   refuse_newer_schema db;
   exec_ok db "PRAGMA journal_mode=WAL";
-  exec_ok db schema;
   if user_version db < schema_version then
-    exec_ok db (Printf.sprintf "PRAGMA user_version = %d" schema_version)
+    in_transaction db (fun () -> upgrade db)
 
 (* Two processes setting up a fresh file at once can fail with BUSY even with
    busy_timeout set, so setup retries until the deadline. *)
@@ -150,7 +208,7 @@ let with_stmt db sql f =
     (fun () -> f stmt)
 
 let text = function Some s -> Sqlite3.Data.TEXT s | None -> Sqlite3.Data.NULL
-let columns = "ts, op_id, item_id, kind, src, dest, cwd, argv, detail"
+let columns = "ts, op_id, item_id, kind, src, dest, detail"
 
 let values d =
   Sqlite3.Data.
@@ -161,8 +219,6 @@ let values d =
       TEXT (kind_to_string d.kind);
       text d.src;
       text d.dest;
-      TEXT d.cwd;
-      TEXT d.argv;
       text d.detail;
     ]
 
@@ -180,22 +236,54 @@ let run_insert db sql values =
         | rc -> error rc)
   with Sqlite3.Error msg -> Error msg
 
+(* The op's first event writes its ops row; later events of the op find it
+   there. A savepoint makes the two inserts one commit, inside or outside an
+   enclosing transaction. *)
+let with_op db d insert_event =
+  let ( let* ) = Result.bind in
+  let exec sql =
+    match Sqlite3.exec db sql with
+    | Sqlite3.Rc.OK -> Ok ()
+    | rc -> Error (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db)
+    | exception Sqlite3.Error msg -> Error msg
+  in
+  let* () = exec "SAVEPOINT append" in
+  let result =
+    let* _ =
+      run_insert db
+        "INSERT OR IGNORE INTO ops (op_id, cwd, argv) VALUES (?, ?, ?)"
+        Sqlite3.Data.[ TEXT (Ids.to_string d.op_id); TEXT d.cwd; TEXT d.argv ]
+    in
+    insert_event ()
+  in
+  match result with
+  | Ok _ ->
+      let* () = exec "RELEASE append" in
+      result
+  | Error _ ->
+      ignore (exec "ROLLBACK TO append");
+      ignore (exec "RELEASE append");
+      result
+
 let append db d =
-  run_insert db
-    (Printf.sprintf "INSERT INTO events (%s) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-       columns)
-    (values d)
+  with_op db d (fun () ->
+      run_insert db
+        (Printf.sprintf "INSERT INTO events (%s) VALUES (?, ?, ?, ?, ?, ?, ?)"
+           columns)
+        (values d))
   |> Result.map ignore
 
 let append_if_latest db ~item_id ~latest_seq d =
-  run_insert db
-    (Printf.sprintf
-       "INSERT INTO events (%s) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT \
-        MAX(seq) FROM events WHERE item_id = ?) = ?"
-       columns)
-    (values { d with item_id = Some item_id }
-    @ Sqlite3.Data.
-        [ TEXT (Ids.to_string item_id); INT (Int64.of_int latest_seq) ])
+  let d = { d with item_id = Some item_id } in
+  with_op db d (fun () ->
+      run_insert db
+        (Printf.sprintf
+           "INSERT INTO events (%s) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT \
+            MAX(seq) FROM events WHERE item_id = ?) = ?"
+           columns)
+        (values d
+        @ Sqlite3.Data.
+            [ TEXT (Ids.to_string item_id); INT (Int64.of_int latest_seq) ]))
   |> Result.map (function 0 -> `Superseded | _ -> `Appended)
 
 let column_text stmt i =
@@ -245,8 +333,9 @@ let select db sql ~bind ~row =
 
 let all db =
   select db
-    "SELECT seq, ts, op_id, item_id, kind, src, dest, cwd, argv, detail FROM \
-     events ORDER BY seq"
+    "SELECT e.seq, e.ts, e.op_id, e.item_id, e.kind, e.src, e.dest, o.cwd, \
+     o.argv, e.detail FROM events e JOIN ops o ON o.op_id = e.op_id ORDER BY \
+     e.seq"
     ~bind:(fun _ -> Sqlite3.Rc.OK)
     ~row:row_to_event
 

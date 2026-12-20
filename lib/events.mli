@@ -45,10 +45,11 @@ type t = { seq : int; event : draft }
 type db
 
 val open_db : string -> (db, string) result
-(** Opens or creates the database file. Creates the schema when missing, turns
-    on WAL mode, sets [busy_timeout] to 5000 ms, and sets [user_version] to 1.
-    [Error] for a log whose [user_version] is newer than this ddf reads; such a
-    log is left untouched. The parent directory must exist. *)
+(** Opens or creates the database file. Turns on WAL mode, sets [busy_timeout]
+    to 5000 ms, creates the schema when missing, migrates a version 1 log, and
+    sets [user_version] to 2. [Error] for a log whose [user_version] is newer
+    than this ddf reads; such a log is left untouched. The parent directory must
+    exist. *)
 
 val close : db -> unit
 
@@ -58,6 +59,8 @@ val with_db : string -> (db -> 'a) -> ('a, string) result
     its [result], so a callback built from them never raises. *)
 
 val append : db -> draft -> (unit, string) result
+(** Stores the draft's [cwd] and [argv] once per op: the op's first event
+    records them, and later events of the op keep the first values. *)
 
 val append_if_latest :
   db ->

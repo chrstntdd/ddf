@@ -57,19 +57,25 @@ When the store is `$DDF_HOME`, the discard summary names it: `discarded 2 items 
 The log is the source of truth. ddf never updates or deletes a row. All state is derived from the events and a check of the filesystem.
 
 ```sql
+CREATE TABLE ops (
+  op_id TEXT NOT NULL PRIMARY KEY,  -- one per invocation
+  cwd   TEXT NOT NULL,
+  argv  TEXT NOT NULL               -- the command line, for display
+);
+
 CREATE TABLE events (
   seq     INTEGER PRIMARY KEY,
   ts      REAL    NOT NULL,   -- unix seconds, UTC
-  op_id   TEXT    NOT NULL,   -- one per invocation
+  op_id   TEXT    NOT NULL,   -- the invocation that wrote it
   item_id TEXT,               -- null for gc_ran
   kind    TEXT    NOT NULL,
   src     TEXT,               -- realpath(parent)/basename
   dest    TEXT,               -- absolute graveyard path
-  cwd     TEXT    NOT NULL,
-  argv    TEXT    NOT NULL,   -- the command line, for display
   detail  TEXT                -- free text: error message, sibling name, created parents
 );
 ```
+
+An op's first event writes its `ops` row. The working directory and command line are stored once per op, so a discard of n paths writes the command line once, not n times.
 
 | kind | Written when |
 |---|---|
@@ -81,7 +87,9 @@ CREATE TABLE events (
 | `observed_expired` | a read found the graveyard path missing; written once per item |
 | `gc_ran` | a GC pass finished |
 
-The database runs in WAL mode with `busy_timeout` of 5000 ms. `PRAGMA user_version = 1` marks the schema version.
+The database runs in WAL mode with `busy_timeout` of 5000 ms. `PRAGMA user_version = 2` marks the schema version. ddf refuses a log with a newer version.
+
+Version 1 kept `cwd` and `argv` on every event. The first ddf that opens such a log migrates it under one `BEGIN IMMEDIATE` transaction: it copies each op's first `cwd` and `argv` into `ops`, then rebuilds `events` without those columns, keeping every `seq`. This rebuild is the one time ddf rewrites rows. The space the old copies used stays in the file for SQLite to reuse.
 
 ### Derived item status
 

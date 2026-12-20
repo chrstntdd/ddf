@@ -35,9 +35,10 @@ type scope =
 val load : Ctx.t -> Store.t -> view
 (** Reads the store and projects it. For each [Restorable] item whose [dest] no
     longer exists (checked with [lstat]), appends one [Observed_expired] event
-    and keeps the item as [Expired]. A store that cannot be opened gives an
-    empty view and one note through [ctx.err]. A store whose database file does
-    not exist yet gives an empty view silently. *)
+    and keeps the item as [Expired]. Those events share one new op, the load's
+    own, so they record the command that noticed. A store that cannot be opened
+    gives an empty view and one note through [ctx.err]. A store whose database
+    file does not exist yet gives an empty view silently. *)
 
 val of_events : Events.t list -> view
 (** [project], as a view. Pure. *)

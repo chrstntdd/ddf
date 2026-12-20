@@ -109,16 +109,16 @@ let dest_missing dest =
   | exception Unix.Unix_error ((ENOENT | ENOTDIR), _, _) -> true
   | exception Unix.Unix_error _ -> false
 
-let expiry_event ctx (item : item) =
-  Events.make ctx ~op_id:item.op_id ~src:(Paths.to_string item.src)
+let expiry_event ctx ~op_id (item : item) =
+  Events.make ctx ~op_id ~src:(Paths.to_string item.src)
     ~dest:(Paths.to_string item.dest)
     Observed_expired
 
-let check_restorable ctx (store : Store.t) db { item; latest_seq } =
+let check_restorable ctx (store : Store.t) db ~op_id { item; latest_seq } =
   if is_restorable item && dest_missing (Paths.to_string item.dest) then (
     (match
        Events.append_if_latest db ~item_id:item.item_id ~latest_seq
-         (expiry_event ctx item)
+         (expiry_event ctx ~op_id:(Lazy.force op_id) item)
      with
     | Ok (`Appended | `Superseded) -> ()
     | Error msg ->
@@ -145,7 +145,9 @@ let load (ctx : Ctx.t) (store : Store.t) : view =
     let read db =
       Events.all db
       |> Result.map (fun events ->
-          project_with_latest events |> List.map (check_restorable ctx store db))
+          let op_id = lazy (Ids.generate ()) in
+          project_with_latest events
+          |> List.map (check_restorable ctx store db ~op_id))
     in
     let note msg =
       Report.print ctx
