@@ -240,7 +240,16 @@ let sql_text = function
   | None -> "NULL"
   | Some s -> "'" ^ String.concat "''" (String.split_on_char '\'' s) ^ "'"
 
-let write_v1 path rows =
+let write_v1 ?(user_version = true) path rows =
+  let v1_schema =
+    if user_version then v1_schema
+    else
+      String.concat ""
+        (String.split_on_char '\n' v1_schema
+        |> List.filter (fun l ->
+            not (String.starts_with ~prefix:"PRAGMA user_version" l))
+        |> List.map (fun l -> l ^ "\n"))
+  in
   let db = Sqlite3.db_open path in
   Fun.protect
     ~finally:(fun () -> ignore (Sqlite3.db_close db))
@@ -294,8 +303,34 @@ let test_migration_runs_once () =
   with_db_path (fun path ->
       write_v1 path v1_rows;
       with_db_ok path ignore;
+      let schema_after_first = scalar path "PRAGMA schema_version" in
       with_db_ok path ignore;
+      Alcotest.(check string)
+        "second open leaves the schema alone" schema_after_first
+        (scalar path "PRAGMA schema_version");
       check_v1_migrated path)
+
+(* A v1 log whose user_version was never written, as after a crash between
+   creating the table and setting the version: its shape decides. *)
+let test_migrates_a_v1_log_without_a_version () =
+  with_db_path (fun path ->
+      write_v1 ~user_version:false path v1_rows;
+      Alcotest.(check string)
+        "setup: version 0" "0"
+        (scalar path "PRAGMA user_version");
+      check_v1_migrated path)
+
+(* Version 1 could hold one op with different cwd or argv on different rows.
+   The first row by seq wins, for every event of the op. *)
+let test_migration_keeps_an_ops_first_values () =
+  with_db_path (fun path ->
+      let first = draft ~op:1 ~item:1 ~cwd:"/first" ~argv:"ddf first" () in
+      let second = draft ~op:1 ~item:2 ~cwd:"/second" ~argv:"ddf second" () in
+      write_v1 path [ (1, first); (2, second) ];
+      Alcotest.(check (list (pair int draft_t)))
+        "events"
+        [ (1, first); (2, { second with cwd = "/first"; argv = "ddf first" }) ]
+        (read_all path))
 
 let test_concurrent_opens_migrate_once () =
   with_db_path (fun path ->
@@ -717,6 +752,10 @@ let () =
             test_migrates_a_v1_log;
           Alcotest.test_case "migrates only once" `Quick
             test_migration_runs_once;
+          Alcotest.test_case "migrates a version 1 log without a version" `Quick
+            test_migrates_a_v1_log_without_a_version;
+          Alcotest.test_case "migration keeps an op's first cwd and argv" `Quick
+            test_migration_keeps_an_ops_first_values;
           Alcotest.test_case "four processes migrate one log at once" `Slow
             test_concurrent_opens_migrate_once;
           Alcotest.test_case "an op stores its command line once" `Quick

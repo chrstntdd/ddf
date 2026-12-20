@@ -90,6 +90,36 @@ let op_a = "aaaa000000000001"
 let op_b = "bbbb000000000002"
 let item n = Printf.sprintf "%04x000000000000" n
 
+(* One undo is one invocation: the restore and the expiry it notices while
+   loading share one op. *)
+let test_undo_writes_one_op () =
+  with_fixture (fun fx ->
+      let gone =
+        discard ~root:fx.root ~ts:(now -. 7200.) ~op:op_a ~item:(item 1)
+          ~src:(in_work fx "gone.txt") (File "g")
+      in
+      Sys.remove gone;
+      ignore
+        (discard ~root:fx.root ~ts:(now -. 60.) ~op:op_b ~item:(item 2)
+           ~src:(in_work fx "back.txt") (File "b"));
+      let store = store_of fx in
+      let before = List.length (events store) in
+      ignore (undo fx);
+      let written = List.filteri (fun i _ -> i >= before) (events store) in
+      Alcotest.(check (list string))
+        "kinds written"
+        [ "observed_expired"; "restored" ]
+        (List.map
+           (fun (e : Events.t) -> Events.kind_to_string e.event.kind)
+           written);
+      Alcotest.(check int)
+        "distinct ops among them" 1
+        (List.length
+           (List.sort_uniq compare
+              (List.map
+                 (fun (e : Events.t) -> Ids.to_string e.event.op_id)
+                 written))))
+
 let test_undo_restores_every_item_of_the_newest_op () =
   with_fixture (fun fx ->
       ignore
@@ -622,6 +652,8 @@ let () =
     [
       ( "undo",
         [
+          Alcotest.test_case "an undo writes one op" `Quick
+            test_undo_writes_one_op;
           Alcotest.test_case "restores every item of the newest op" `Quick
             test_undo_restores_every_item_of_the_newest_op;
           Alcotest.test_case "a second undo walks to the previous op" `Quick
