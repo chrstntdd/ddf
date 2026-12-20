@@ -333,6 +333,30 @@ let test_an_op_stores_its_command_line_once () =
         (Printf.sprintf "log stays small (%d bytes for 50 events)" bytes)
         true (bytes < 100_000))
 
+(* Reading back n events of one op holds the command line once, not n times:
+   with a 30 KB command line, 300 copies would allocate 9 MB. *)
+let test_reading_an_op_allocates_its_command_line_once () =
+  with_db_path (fun path ->
+      let argv = "ddf " ^ String.make 30_000 'x' in
+      with_db_ok path (fun db ->
+          List.iter
+            (fun n ->
+              append_ok db
+                (draft ~op:1 ~item:n ~src:"/w/a" ~dest:"/g/a" ~argv ()))
+            (List.init 300 Fun.id));
+      let allocated_bytes () =
+        let s = Stdlib.Gc.quick_stat () in
+        (s.minor_words +. s.major_words -. s.promoted_words) *. 8.
+      in
+      let before = allocated_bytes () in
+      let events = ok (Events.read path) in
+      let allocated = allocated_bytes () -. before in
+      Alcotest.(check int) "events" 300 (List.length events);
+      Alcotest.(check bool)
+        (Printf.sprintf "read allocated %.0f bytes, want under 2 MB" allocated)
+        true
+        Float.(allocated < 2_000_000.))
+
 let test_append_if_latest_skips_a_superseded_item () =
   with_db_path (fun path ->
       with_db_ok path (fun db ->
@@ -697,6 +721,8 @@ let () =
             test_concurrent_opens_migrate_once;
           Alcotest.test_case "an op stores its command line once" `Quick
             test_an_op_stores_its_command_line_once;
+          Alcotest.test_case "reading an op allocates its command line once"
+            `Quick test_reading_an_op_allocates_its_command_line_once;
         ] );
       ( "open failures",
         [
