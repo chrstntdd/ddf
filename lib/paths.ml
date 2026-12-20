@@ -76,3 +76,38 @@ let display ~cwd path =
       (String.length cwd + 1)
       (String.length path - String.length cwd - 1)
   else path
+
+module Table = Hashtbl.Make (String)
+
+(* Indexes the first value of each path, then walks every path's ancestors up
+   to the root looking for another value. Expected O(n * depth), and no sort:
+   a sort on raw strings would put a/b-c between a/b and a/b/c. *)
+let drop_covered path_of values =
+  let indexed = List.mapi (fun i v -> (i, v)) values in
+  let first = Table.create (List.length values) in
+  List.iter
+    (fun (i, v) ->
+      let p = path_of v in
+      if not (Table.mem first p) then Table.replace first p (i, v))
+    indexed;
+  let rec ancestor_in_batch p =
+    let up = parent p in
+    if String.equal up p then None
+    else
+      match Table.find_opt first up with
+      | Some (_, v) -> Some v
+      | None -> ancestor_in_batch up
+  in
+  let kept, dropped =
+    List.fold_left
+      (fun (kept, dropped) (i, v) ->
+        let p = path_of v in
+        match ancestor_in_batch p with
+        | Some by -> (kept, (v, by) :: dropped)
+        | None -> (
+            match Table.find_opt first p with
+            | Some (j, by) when j <> i -> (kept, (v, by) :: dropped)
+            | _ -> (v :: kept, dropped)))
+      ([], []) indexed
+  in
+  (List.rev kept, List.rev dropped)
