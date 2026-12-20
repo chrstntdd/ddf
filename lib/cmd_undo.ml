@@ -62,10 +62,9 @@ let failure_detail (item : Ledger.item) = function
         (Paths.to_string sibling)
   | System msg -> msg
 
-let log (ctx : Ctx.t) (store : Store.t) db ~op_id (item : Ledger.item) kind
-    detail =
+let log (ctx : Ctx.t) (store : Store.t) db (item : Ledger.item) kind detail =
   let draft =
-    Events.make ctx ~op_id ~item_id:item.item_id ~src:(Paths.to_string item.src)
+    Events.make ctx ~item_id:item.item_id ~src:(Paths.to_string item.src)
       ~dest:(Paths.to_string item.dest)
       ?detail kind
   in
@@ -90,7 +89,7 @@ let remove_item_dir (item : Ledger.item) =
   try Unix.rmdir (Paths.to_string (Paths.parent item.dest))
   with Unix.Unix_error _ -> ()
 
-let restore_item ctx store db ~op_id (item : Ledger.item) =
+let restore_item ctx store db (item : Ledger.item) =
   match item.status with
   | Restored -> Unavailable Was_restored
   | Expired -> Unavailable Was_expired
@@ -99,10 +98,10 @@ let restore_item ctx store db ~op_id (item : Ledger.item) =
       let outcome = move item in
       (match outcome with
       | Restored placement ->
-          log ctx store db ~op_id item Events.Restored (detail_of placement);
+          log ctx store db item Events.Restored (detail_of placement);
           remove_item_dir item
       | Failed failure ->
-          log ctx store db ~op_id item Events.Restore_failed
+          log ctx store db item Events.Restore_failed
             (Some (failure_detail item failure))
       | Unavailable _ -> ());
       outcome
@@ -156,10 +155,10 @@ let report_outcome (ctx : Ctx.t) (item : Ledger.item) = function
         (Report.make "CANNOT RESTORE" [ Text (unavailable_text path why) ])
   | Failed failure -> Report.print ctx (failure_report ctx item failure)
 
-let restore_op (ctx : Ctx.t) store db ~op_id (op : Ledger.op) =
+let restore_op (ctx : Ctx.t) store db (op : Ledger.op) =
   List.fold_left
     (fun tally item ->
-      let outcome = restore_item ctx store db ~op_id item in
+      let outcome = restore_item ctx store db item in
       report_outcome ctx item outcome;
       match outcome with
       | Restored _ -> { tally with restored = tally.restored + 1 }
@@ -230,12 +229,11 @@ let run (ctx : Ctx.t) targets : Ctx.Exit_code.outcome =
   let store = Store.resolve ctx in
   let view = Ledger.load ctx store in
   let short = Ledger.short view in
-  let op_id = Ids.generate () in
   let ops, unresolved = selected_ops ctx view targets in
   let restore_all db =
     List.fold_left
       (fun failed op ->
-        let tally = restore_op ctx store db ~op_id op in
+        let tally = restore_op ctx store db op in
         summary ctx short op tally;
         tally.failed || failed)
       unresolved ops

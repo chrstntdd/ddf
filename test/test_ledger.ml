@@ -124,12 +124,40 @@ let test_load_expiry_event_carries_the_context () =
       in
       match expired with
       | [ { event; _ } ] ->
-          Alcotest.check ids_t "op_id is the item's op" (id 2) event.op_id;
+          (* op_id is one per invocation: the load that noticed, not the
+             discard. The item_id ties the event to its item. *)
+          Alcotest.(check bool)
+            "op_id is the noticing invocation's, not the item's op" false
+            (Ids.equal (id 2) event.op_id);
           Alcotest.(check (option ids_t)) "item_id" (Some (id 12)) event.item_id;
           Alcotest.(check (float 0.)) "ts is ctx.now" 5000. event.ts;
           Alcotest.(check string) "cwd" dir event.cwd;
           Alcotest.(check string) "argv" "ddf list -a" event.argv
       | _ -> Alcotest.fail "expected exactly one Observed_expired")
+
+let test_load_expiry_events_share_one_op () =
+  with_store (fun dir store ->
+      write_events store
+        [
+          draft ~ts:100. ~op:1 ~item:21 ~kind:Discarded ~src:"/work/x"
+            ~dest:(Filename.concat dir "missing-x")
+            ();
+          draft ~ts:200. ~op:2 ~item:22 ~kind:Discarded ~src:"/work/y"
+            ~dest:(Filename.concat dir "missing-y")
+            ();
+        ];
+      let ctx, _ = make_ctx ~now:5000. dir in
+      ignore (Ledger.load ctx store);
+      match
+        read_events store
+        |> List.filter (fun (e : Events.t) -> e.event.kind = Observed_expired)
+      with
+      | [ a; b ] ->
+          Alcotest.check ids_t "same op" a.event.op_id b.event.op_id;
+          Alcotest.(check bool)
+            "not a discard's op" false
+            (Ids.equal a.event.op_id (id 1) || Ids.equal a.event.op_id (id 2))
+      | l -> Alcotest.failf "expected two expiry events, got %d" (List.length l))
 
 let test_load_expiry_sticks_across_a_later_load_with_the_file_back () =
   with_store (fun dir store ->
@@ -687,6 +715,8 @@ let () =
       ("project", [ project_matches_the_model ]);
       ( "load",
         [
+          Alcotest.test_case "one load's expiry events share one op" `Quick
+            test_load_expiry_events_share_one_op;
           Alcotest.test_case
             "appends Observed_expired once, not on a second load" `Quick
             test_load_appends_observed_expired_once;

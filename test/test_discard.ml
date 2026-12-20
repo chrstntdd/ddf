@@ -491,6 +491,51 @@ let test_cross_volume_source_fails_with_the_volume_message () =
               check_strings "graveyard empty" [] (graveyard_entries w);
               check_strings "events" [ "discard_failed" ] (kinds (events w))))
 
+(* The log grows with the number of items, not with items times arguments.
+   Version 1 copied the whole command line into every event, so 300 paths of
+   about 110 bytes made a log of about 10 MB. *)
+let log_bytes w =
+  let db = Sqlite3.db_open ~mode:`READONLY (w.root // "ddf.db") in
+  Fun.protect
+    ~finally:(fun () -> ignore (Sqlite3.db_close db))
+    (fun () ->
+      let one sql =
+        let v = ref 0 in
+        ignore
+          (Sqlite3.exec db
+             ~cb:(fun row _ -> v := int_of_string (Option.get row.(0)))
+             sql);
+        !v
+      in
+      one "PRAGMA page_count" * one "PRAGMA page_size")
+
+let test_big_batch_keeps_the_log_small () =
+  with_world (fun w ->
+      let names =
+        List.init 300 (fun i ->
+            Printf.sprintf "d%03d-%s" i (String.make 100 'x'))
+      in
+      List.iter (fun n -> Unix.mkdir (w.cwd // n) 0o755) names;
+      let r = run w names in
+      check_int "exit code" 0 r.code;
+      check_int "discarded events" 300
+        (List.length (of_kind Events.Discarded (events w)));
+      let bytes = log_bytes w in
+      check_bool
+        (Printf.sprintf "log under 1 MB (%d bytes)" bytes)
+        true (bytes < 1_000_000);
+      let ctx, io =
+        T.ctx
+          ~env:[ ("DDF_HOME", w.root) ]
+          ~argv:[ "ddf"; "list" ] ~cwd:w.cwd ~home:w.home ()
+      in
+      ignore (Cmd_list.run ctx ~anywhere:false);
+      match T.lines io.out with
+      | header :: _ ->
+          check_bool "list still shows the command line" true
+            (contains header ("ddf " ^ List.hd names ^ " "))
+      | [] -> Alcotest.fail "list printed nothing")
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Test_support.run "Discard"
@@ -501,6 +546,8 @@ let () =
             test_moves_a_file_and_a_directory_in_one_op;
           case "records cwd and command line on the event"
             test_event_carries_cwd_and_command_line;
+          case "a 300-path batch keeps the log small"
+            test_big_batch_keeps_the_log_small;
           case "makes every moved item restorable in the ledger"
             test_moved_items_are_restorable_in_the_ledger;
           case "keeps the original name under graveyard/<item_id>"

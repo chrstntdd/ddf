@@ -435,6 +435,8 @@ let gc_ran_is_the_last_event_and_shares_the_pass_op_id () =
         |> List.sort_uniq compare
       in
       Alcotest.(check int) "one op id for the pass" 1 (List.length pass_ops);
+      (* A pass is its own process, so the next one gets its own context. *)
+      let ctx = ctx_for ~now:after_retention dir store in
       ignore (Gc.run_expired ctx store);
       let second =
         List.filter (fun (e : Events.t) -> e.event.kind = Gc_ran) (events store)
@@ -626,6 +628,35 @@ let an_item_discarded_through_another_spelling_expires () =
       Alcotest.check result_t "purged" (Ok 1)
         (Gc.run_expired gc (Store.resolve gc)))
 
+(* One GC pass is one invocation, so every event it writes shares one op:
+   the purge of a due item and the expiry it notices while loading. *)
+let a_pass_writes_one_op () =
+  with_store (fun dir store ->
+      ignore (plant ~ts:now0 store 1);
+      record store
+        [
+          draft ~op:2 ~item:2 ~src:"/work/gone"
+            ~dest:(Filename.concat (item_dir store 2) "gone")
+            ~ts:(now0 +. day) Discarded;
+        ];
+      let before = List.length (events store) in
+      let ctx = ctx_for ~now:after_retention dir store in
+      ignore (Gc.run_expired ctx store);
+      let written = List.filteri (fun i _ -> i >= before) (events store) in
+      Alcotest.(check (list string))
+        "kinds written"
+        [ "observed_expired"; "purged"; "gc_ran" ]
+        (List.map
+           (fun (e : Events.t) -> Events.kind_to_string e.event.kind)
+           written);
+      Alcotest.(check int)
+        "distinct ops among them" 1
+        (List.length
+           (List.sort_uniq compare
+              (List.map
+                 (fun (e : Events.t) -> Ids.to_string e.event.op_id)
+                 written))))
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Test_support.run "Gc"
@@ -684,6 +715,7 @@ let () =
         ] );
       ( "pass",
         [
+          Alcotest.test_case "a pass writes one op" `Quick a_pass_writes_one_op;
           case "gc_ran is the last event and shares the pass op id"
             gc_ran_is_the_last_event_and_shares_the_pass_op_id;
           case "a pass over an empty graveyard still logs gc_ran"

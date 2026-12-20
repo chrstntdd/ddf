@@ -26,6 +26,7 @@ type t = {
   err : string -> unit;
   self_exe : string;
   argv : string list;
+  op_id : Ids.t;
 }
 
 let command_line t =
@@ -70,4 +71,5 @@ let of_process () =
       err = prerr_endline;
       self_exe = self_exe ~cwd;
       argv = Array.to_list Sys.argv;
+      op_id = Ids.generate ();
     }

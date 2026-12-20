@@ -80,6 +80,7 @@ let ctx ?(env = []) ?(now = 1_700_000_000.) ?(stdin_tty = false)
       err = add io.err;
       self_exe;
       argv;
+      op_id = Ddf.Ids.generate ();
     },
     io )
 

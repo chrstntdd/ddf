@@ -349,6 +349,38 @@ let a_store_named_two_ways_purges_its_items () =
         |> Array.to_list
         |> List.filter (fun n -> not (String.starts_with ~prefix:"." n))))
 
+(* One purge is one invocation: the purges and the expiry it notices while
+   loading share one op. *)
+let test_purge_writes_one_op () =
+  with_env (fun dir store ->
+      ignore (plant store ~op:"aaaa000000000001" ~item:"1000000000000001");
+      record store
+        [
+          draft ~op:"aaaa000000000002" ~item:"2000000000000002"
+            ~src:"/work/gone"
+            ~dest:
+              (Filename.concat
+                 (Ddf.Paths.to_string store.graveyard)
+                 "2000000000000002/gone")
+            ~ts:now0 Discarded;
+        ];
+      let before = List.length (events store) in
+      ignore (run ~yes:true ~anywhere:true ~env:(env_of store) ~cwd:dir []);
+      let written = List.filteri (fun i _ -> i >= before) (events store) in
+      Alcotest.(check (list string))
+        "kinds written"
+        [ "observed_expired"; "purged" ]
+        (List.map
+           (fun (e : Events.t) -> Events.kind_to_string e.event.kind)
+           written);
+      Alcotest.(check int)
+        "distinct ops among them" 1
+        (List.length
+           (List.sort_uniq compare
+              (List.map
+                 (fun (e : Events.t) -> Ids.to_string e.event.op_id)
+                 written))))
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Test_support.run "Purge"
@@ -387,6 +419,8 @@ let () =
         ] );
       ( "outcomes",
         [
+          Alcotest.test_case "a purge writes one op" `Quick
+            test_purge_writes_one_op;
           case "nothing to purge is a success" nothing_to_purge_is_a_success;
           case "nothing to purge does not prompt on a tty"
             nothing_to_purge_does_not_prompt_on_a_tty;

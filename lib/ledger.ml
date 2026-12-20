@@ -110,7 +110,7 @@ let dest_missing dest =
   | exception Unix.Unix_error _ -> false
 
 let expiry_event ctx (item : item) =
-  Events.make ctx ~op_id:item.op_id ~src:(Paths.to_string item.src)
+  Events.make ctx ~src:(Paths.to_string item.src)
     ~dest:(Paths.to_string item.dest)
     Observed_expired
 
