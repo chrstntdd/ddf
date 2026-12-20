@@ -15,7 +15,8 @@
   test_undo
   test_list
   test_purge
-  test_gc)
+  test_gc
+  test_txn)
  (modules :standard \ test_lint)
  (package ddf)
  (libraries ddf test_support alcotest qcheck-core qcheck-alcotest unix))
