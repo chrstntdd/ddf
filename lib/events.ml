@@ -289,28 +289,27 @@ let append_if_latest db ~item_id ~latest_seq d =
 let column_text stmt i =
   match Sqlite3.column stmt i with Sqlite3.Data.TEXT s -> Some s | _ -> None
 
+(* An event row before its op's cwd and argv are attached. *)
+type row = { seq : int; event : Ids.t -> string -> string -> draft }
+
 let row_to_event stmt =
   let ( let* ) = Option.bind in
   let* op_id = Option.bind (column_text stmt 2) Ids.of_string in
   let* kind = Option.bind (column_text stmt 4) kind_of_string in
-  let* cwd = column_text stmt 7 in
-  let* argv = column_text stmt 8 in
+  let seq = Sqlite3.column_int stmt 0 in
+  let ts = Sqlite3.column_double stmt 1 in
+  let item_id = Option.bind (column_text stmt 3) Ids.of_string in
+  let src = column_text stmt 5 in
+  let dest = column_text stmt 6 in
+  let detail = column_text stmt 7 in
   Some
-    {
-      seq = Sqlite3.column_int stmt 0;
-      event =
-        {
-          ts = Sqlite3.column_double stmt 1;
-          op_id;
-          item_id = Option.bind (column_text stmt 3) Ids.of_string;
-          kind;
-          src = column_text stmt 5;
-          dest = column_text stmt 6;
-          cwd;
-          argv;
-          detail = column_text stmt 9;
-        };
-    }
+    ( op_id,
+      {
+        seq;
+        event =
+          (fun op_id cwd argv ->
+            { ts; op_id; item_id; kind; src; dest; cwd; argv; detail });
+      } )
 
 let rc_error db rc = Error (Sqlite3.Rc.to_string rc ^ ": " ^ Sqlite3.errmsg db)
 
@@ -331,13 +330,40 @@ let select db sql ~bind ~row =
         | rc -> rc_error db rc)
   with Sqlite3.Error msg -> Error msg
 
+let op_row stmt =
+  let ( let* ) = Option.bind in
+  let* op_id = Option.bind (column_text stmt 0) Ids.of_string in
+  let* cwd = column_text stmt 1 in
+  let* argv = column_text stmt 2 in
+  Some (op_id, (cwd, argv))
+
+(* Events first, then ops: an op's row is written no later than its first
+   event and never removed, so every event read here finds its op. Each op's
+   cwd and argv are read once and shared by all its events. An event whose op
+   row is missing is skipped, as a row this ddf cannot parse is. *)
 let all db =
-  select db
-    "SELECT e.seq, e.ts, e.op_id, e.item_id, e.kind, e.src, e.dest, o.cwd, \
-     o.argv, e.detail FROM events e JOIN ops o ON o.op_id = e.op_id ORDER BY \
-     e.seq"
-    ~bind:(fun _ -> Sqlite3.Rc.OK)
-    ~row:row_to_event
+  let ( let* ) = Result.bind in
+  let* rows =
+    select db
+      "SELECT seq, ts, op_id, item_id, kind, src, dest, detail FROM events \
+       ORDER BY seq"
+      ~bind:(fun _ -> Sqlite3.Rc.OK)
+      ~row:row_to_event
+  in
+  let* ops =
+    select db "SELECT op_id, cwd, argv FROM ops"
+      ~bind:(fun _ -> Sqlite3.Rc.OK)
+      ~row:op_row
+  in
+  let table = Ids.Table.create (List.length ops) in
+  List.iter (fun (op_id, op) -> Ids.Table.replace table op_id op) ops;
+  Ok
+    (List.filter_map
+       (fun (op_id, (r : row)) ->
+         Ids.Table.find_opt table op_id
+         |> Option.map (fun (cwd, argv) ->
+             ({ seq = r.seq; event = r.event op_id cwd argv } : t)))
+       rows)
 
 let last_gc db =
   select db "SELECT ts FROM events WHERE kind = ? ORDER BY seq DESC LIMIT 1"
