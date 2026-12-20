@@ -1,16 +1,10 @@
 open! Import
 
-type session = {
-  ctx : Ctx.t;
-  db : Events.db;
-  store : Store.t;
-  op_id : Ids.t;
-  force : bool;
-}
+type session = { ctx : Ctx.t; db : Events.db; store : Store.t; force : bool }
 
 let append s ~kind ~item_id ~src ~dest ~detail =
   Events.append s.db
-    (Events.make s.ctx ~op_id:s.op_id ~item_id
+    (Events.make s.ctx ~item_id
        ?src:(Option.map Paths.to_string src)
        ?dest ?detail kind)
 
@@ -221,8 +215,7 @@ let summary (ctx : Ctx.t) (store : Store.t) ~short ~moved =
     (Command.to_shell (Undo { targets = [ short ] }))
 
 let run_in_store (ctx : Ctx.t) store ~force args db =
-  let op_id = Ids.generate () in
-  let s = { ctx; db; store; op_id; force } in
+  let s = { ctx; db; store; force } in
   let results = preflight_all s args in
   let ready = List.filter_map Result.to_option results in
   let moved =
@@ -236,7 +229,7 @@ let run_in_store (ctx : Ctx.t) store ~force args db =
            ready)
   in
   (if moved > 0 then
-     let short = short_op_id db op_id in
+     let short = short_op_id db ctx.op_id in
      ctx.err (summary ctx store ~short ~moved));
   (moved = List.length args, moved)
 

@@ -23,6 +23,9 @@ type t = {
   err : string -> unit;  (** writes one line to stderr *)
   self_exe : string;  (** absolute path of the running ddf binary *)
   argv : string list;  (** the full command line, program name first *)
+  op_id : Ids.t;
+      (** this invocation's op. Every event it writes carries it, so one
+          invocation is one op. *)
 }
 
 val command_line : t -> string

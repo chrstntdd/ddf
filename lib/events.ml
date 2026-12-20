@@ -44,10 +44,10 @@ type draft = {
   detail : string option;
 }
 
-let make (ctx : Ctx.t) ~op_id ?item_id ?src ?dest ?detail kind =
+let make (ctx : Ctx.t) ?item_id ?src ?dest ?detail kind =
   {
     ts = ctx.now ();
-    op_id;
+    op_id = ctx.op_id;
     item_id;
     kind;
     src;

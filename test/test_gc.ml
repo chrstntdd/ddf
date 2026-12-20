@@ -435,6 +435,8 @@ let gc_ran_is_the_last_event_and_shares_the_pass_op_id () =
         |> List.sort_uniq compare
       in
       Alcotest.(check int) "one op id for the pass" 1 (List.length pass_ops);
+      (* A pass is its own process, so the next one gets its own context. *)
+      let ctx = ctx_for ~now:after_retention dir store in
       ignore (Gc.run_expired ctx store);
       let second =
         List.filter (fun (e : Events.t) -> e.event.kind = Gc_ran) (events store)

@@ -73,31 +73,28 @@ let check_dest (store : Store.t) (item : Ledger.item) =
          (Paths.to_string item.dest)
          (graveyard store))
 
-let purged_event ctx ~op_id ~item_id ~src ~dest ~detail =
-  Events.make ctx ~op_id ~item_id ?src ~dest ?detail Purged
+let purged_event ctx ~item_id ~src ~dest ~detail =
+  Events.make ctx ~item_id ?src ~dest ?detail Purged
 
-let purge_claimed ctx db store ~op_id ~item_id ~src ~dest ~detail =
+let purge_claimed ctx db store ~item_id ~src ~dest ~detail =
   let* from, into = claim store (Ids.to_string item_id) in
-  match
-    Events.append db (purged_event ctx ~op_id ~item_id ~src ~dest ~detail)
-  with
+  match Events.append db (purged_event ctx ~item_id ~src ~dest ~detail) with
   | Error msg ->
       (try Unix.rename into from with Unix.Unix_error _ -> ());
       Error ("could not record the purge: " ^ msg)
   | Ok () -> attempt (fun () -> remove_tree into)
 
-let purge_in ctx db store ~op_id (item : Ledger.item) =
+let purge_in ctx db store (item : Ledger.item) =
   let* () = check_dest store item in
-  purge_claimed ctx db store ~op_id ~item_id:item.item_id
+  purge_claimed ctx db store ~item_id:item.item_id
     ~src:(Some (Paths.to_string item.src))
     ~dest:(Paths.to_string item.dest)
     ~detail:None
 
 let purge_items ctx (store : Store.t) items =
-  let op_id = Ids.generate () in
   match
     Events.with_db store.db (fun db ->
-        List.map (fun item -> (item, purge_in ctx db store ~op_id item)) items)
+        List.map (fun item -> (item, purge_in ctx db store item)) items)
   with
   | Ok results -> results
   | Error msg -> List.map (fun item -> (item, Error msg)) items
@@ -152,19 +149,17 @@ let expired_orphans (ctx : Ctx.t) (store : Store.t) known =
           | _ -> None)
         names
 
-let purge_orphan ctx db (store : Store.t) ~op_id id =
+let purge_orphan ctx db (store : Store.t) id =
   let dest = Filename.concat (graveyard store) (Ids.to_string id) in
-  purge_claimed ctx db store ~op_id ~item_id:id ~src:None ~dest
-    ~detail:(Some "orphan")
+  purge_claimed ctx db store ~item_id:id ~src:None ~dest ~detail:(Some "orphan")
 
-let gc_ran_event ctx ~op_id = Events.make ctx ~op_id Gc_ran
+let gc_ran_event ctx = Events.make ctx Gc_ran
 
 let is_due (ctx : Ctx.t) (item : Ledger.item) =
   Float.O.(ctx.now () -. item.discarded_at >= retention)
 
 let gc_pass ctx (store : Store.t) db =
   let* events = Events.all db in
-  let op_id = Ids.generate () in
   let known = discarded_ids events in
   let failures = ref (clear_purging store) in
   let purged = ref 0 in
@@ -176,11 +171,11 @@ let gc_pass ctx (store : Store.t) db =
   |> Ledger.restorable Everywhere
   |> List.filter (is_due ctx)
   |> List.iter (fun (item : Ledger.item) ->
-      record (Paths.to_string item.dest) (purge_in ctx db store ~op_id item));
+      record (Paths.to_string item.dest) (purge_in ctx db store item));
   expired_orphans ctx store known
   |> List.iter (fun id ->
-      record (Ids.to_string id) (purge_orphan ctx db store ~op_id id));
-  (match Events.append db (gc_ran_event ctx ~op_id) with
+      record (Ids.to_string id) (purge_orphan ctx db store id));
+  (match Events.append db (gc_ran_event ctx) with
   | Ok () -> ()
   | Error msg ->
       failures := ("could not record the gc run: " ^ msg) :: !failures);

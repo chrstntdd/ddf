@@ -29,14 +29,13 @@ type draft = {
 
 val make :
   Ctx.t ->
-  op_id:Ids.t ->
   ?item_id:Ids.t ->
   ?src:string ->
   ?dest:string ->
   ?detail:string ->
   kind ->
   draft
-(** A draft stamped with the context's clock, working directory and command
+(** A draft stamped with the context's op, clock, working directory and command
     line. *)
 
 type t = { seq : int; event : draft }
