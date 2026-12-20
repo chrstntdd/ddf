@@ -45,3 +45,10 @@ val is_under : root:t -> t -> bool
 val display : cwd:t -> t -> string
 (** Relative to [cwd] when the path is under it (["."] for [cwd] itself),
     absolute otherwise. *)
+
+val drop_covered : ('a -> t) -> 'a list -> 'a list * ('a * 'a) list
+(** [drop_covered path_of values] keeps each value whose path is neither inside
+    the path of another value nor equal to an earlier one, in their original
+    order. Each dropped value is paired with a value that covers it: one whose
+    path is an ancestor, or the first with the same path. Expected time O(n *
+    depth). *)

@@ -155,6 +155,17 @@ let report_outcome (ctx : Ctx.t) (item : Ledger.item) = function
         (Report.make "CANNOT RESTORE" [ Text (unavailable_text path why) ])
   | Failed failure -> Report.print ctx (failure_report ctx item failure)
 
+(* Parents before children. An op written before batches were collapsed can
+   hold a directory and a path inside it; restoring the inner path first would
+   create its parents, and the directory would come back beside them. *)
+let parents_first items =
+  let depth (item : Ledger.item) =
+    String.fold_left
+      (fun n c -> if Char.equal c '/' then n + 1 else n)
+      0 (Paths.to_string item.src)
+  in
+  List.stable_sort (fun a b -> Int.compare (depth a) (depth b)) items
+
 let restore_op (ctx : Ctx.t) store db (op : Ledger.op) =
   List.fold_left
     (fun tally item ->
@@ -164,7 +175,7 @@ let restore_op (ctx : Ctx.t) store db (op : Ledger.op) =
       | Restored _ -> { tally with restored = tally.restored + 1 }
       | Unavailable _ | Failed _ -> { tally with failed = true })
     { restored = 0; failed = false }
-    op.items
+    (parents_first op.items)
 
 let restorable_or_all (items : Ledger.item list) =
   match List.filter Ledger.is_restorable items with [] -> items | live -> live

@@ -214,24 +214,39 @@ let summary (ctx : Ctx.t) (store : Store.t) ~short ~moved =
   Printf.sprintf "discarded %d %s%s (op %s) · undo: %s" moved noun target short
     (Command.to_shell (Undo { targets = [ short ] }))
 
+let skip_note (r : ready) ~(by : ready) =
+  if Paths.equal r.src by.src then
+    Printf.sprintf "skipped '%s': it names '%s' again" r.arg by.arg
+  else Printf.sprintf "skipped '%s': it moves with '%s'" r.arg by.arg
+
+(* A path inside another path of the batch moves with it, and a path named
+   twice moves once. Dropping them first keeps one item per tree, so undo puts
+   the tree back whole. *)
+let collapse (ctx : Ctx.t) ready =
+  let kept, dropped = Paths.drop_covered (fun (r : ready) -> r.src) ready in
+  List.iter (fun (r, by) -> ctx.err (skip_note r ~by)) dropped;
+  kept
+
 let run_in_store (ctx : Ctx.t) store ~force args db =
   let s = { ctx; db; store; force } in
   let results = preflight_all s args in
   let ready = List.filter_map Result.to_option results in
-  let moved =
+  let wanted, moved =
     if List.length ready < List.length results then (
       refuse_batch s results;
-      0)
+      (List.length args, 0))
     else
-      List.length
-        (List.filter
-           (fun (r : ready) -> move s ~item_id:r.item_id ~arg:r.arg r.src)
-           ready)
+      let kept = collapse ctx ready in
+      ( List.length kept,
+        List.length
+          (List.filter
+             (fun (r : ready) -> move s ~item_id:r.item_id ~arg:r.arg r.src)
+             kept) )
   in
   (if moved > 0 then
      let short = short_op_id db ctx.op_id in
      ctx.err (summary ctx store ~short ~moved));
-  (moved = List.length args, moved)
+  (moved = wanted, moved)
 
 let run (ctx : Ctx.t) ~force args : Ctx.Exit_code.outcome =
   let store = Store.resolve ctx in

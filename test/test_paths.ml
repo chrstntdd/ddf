@@ -118,6 +118,36 @@ let of_string_accepts_only_normalized_absolute_paths =
       in
       Option.is_some (Paths.of_string s) = normalized)
 
+(* Paths over names that sort between a directory and its children: '-' and
+   '.' come before '/'. *)
+let batch_path =
+  G.(
+    map
+      (fun segs -> "/" ^ String.concat "/" segs)
+      (list_size (int_range 0 4) (oneof_list [ "a"; "a-b"; "a.b"; "b" ])))
+
+let drop_covered_matches_the_pairwise_check =
+  Test_support.qcheck "drop_covered keeps what the pairwise check keeps"
+    G.(list_size (int_range 0 12) batch_path)
+    ~print:(String.concat " ")
+    (fun ps ->
+      let indexed = List.mapi (fun i p -> (i, p)) ps in
+      let covered (i, p) =
+        List.exists
+          (fun (j, q) ->
+            (j <> i && q <> p && Paths.is_under ~root:(path q) (path p))
+            || (j < i && q = p))
+          indexed
+      in
+      let expected_kept = List.filter (fun ip -> not (covered ip)) indexed in
+      let kept, dropped = Paths.drop_covered (fun (_, p) -> path p) indexed in
+      kept = expected_kept
+      && List.length kept + List.length dropped = List.length ps
+      && List.for_all
+           (fun ((i, p), (j, q)) ->
+             i <> j && Paths.is_under ~root:(path q) (path p))
+           dropped)
+
 let () =
   Test_support.run "Paths"
     [
@@ -135,5 +165,6 @@ let () =
           is_under_compares_whole_components;
           display_is_relative_exactly_under_cwd;
           of_string_accepts_only_normalized_absolute_paths;
+          drop_covered_matches_the_pairwise_check;
         ] );
     ]

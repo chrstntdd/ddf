@@ -62,3 +62,20 @@ val qcheck :
   ?print:('a -> string) ->
   ('a -> bool) ->
   unit Alcotest.test_case
+
+(** {1 Tree fixtures} *)
+
+type tree =
+  | File of string * string  (** name, contents *)
+  | Dir of string * tree list
+  | Link of string * string  (** name, target *)
+
+val build : string -> tree list -> unit
+(** Creates each tree under the directory, which must exist. *)
+
+val snapshot : string -> string list
+(** Every entry under the directory, sorted, one line each: [d rel],
+    [f rel = contents] or [l rel -> target]. Symlinks are not followed. Two
+    snapshots are equal exactly when the trees match. *)
+
+val pp_tree : tree list -> string
