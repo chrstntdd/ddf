@@ -137,3 +137,45 @@ let run name suites =
     Printf.printf "Rerun with QCHECK_SEED=%d to replay the property tests.\n"
       seed;
     exit 1)
+
+type tree =
+  | File of string * string
+  | Dir of string * tree list
+  | Link of string * string
+
+let rec build dir trees =
+  List.iter
+    (function
+      | File (name, contents) -> write_file (Filename.concat dir name) contents
+      | Dir (name, kids) ->
+          let path = Filename.concat dir name in
+          Unix.mkdir path 0o755;
+          build path kids
+      | Link (name, target) -> Unix.symlink target (Filename.concat dir name))
+    trees
+
+let snapshot root =
+  let rec walk rel acc =
+    let path = if rel = "" then root else Filename.concat root rel in
+    Sys.readdir path |> Array.to_list
+    |> List.fold_left
+         (fun acc name ->
+           let rel = if rel = "" then name else Filename.concat rel name in
+           let full = Filename.concat root rel in
+           match (Unix.lstat full).st_kind with
+           | S_DIR -> walk rel (("d " ^ rel) :: acc)
+           | S_LNK ->
+               Printf.sprintf "l %s -> %s" rel (Unix.readlink full) :: acc
+           | _ -> Printf.sprintf "f %s = %s" rel (read_file full) :: acc)
+         acc
+  in
+  List.sort String.compare (walk "" [])
+
+let rec pp_tree trees =
+  String.concat " "
+    (List.map
+       (function
+         | File (n, _) -> n
+         | Link (n, t) -> n ^ "->" ^ t
+         | Dir (n, kids) -> Printf.sprintf "%s/[%s]" n (pp_tree kids))
+       trees)
