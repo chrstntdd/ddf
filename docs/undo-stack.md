@@ -121,10 +121,12 @@ Before ddf trusts a restorable item, it checks that its graveyard path exists. I
 - ddf strips trailing slashes from every argument. `ddf link/` discards the symlink `link`, never its target.
 - ddf stores `src` as `realpath(parent) / basename`. The parent is fully resolved, so `/tmp` and `/private/tmp` match. The last component is kept as given, so a symlink is recorded as the link itself.
 - ddf compares scope against `realpath(cwd)`.
+- A path inside another path of the same discard moves with it, and a path named twice moves once. ddf compares the resolved paths, skips each covered one with a note (`skipped 'a/b': it moves with 'a'`), and leaves it out of the exit code. One discard of a tree is therefore one item, and undo puts it back whole.
 - Output shows a path relative to the current directory when it is under it, and absolute otherwise. A trailing `/` marks a directory.
 
 ## Restore rules
 
+- An operation restores its items parents first, so an operation written by an older ddf with a directory and a path inside it comes back as one tree.
 - Missing parent directories are created. The output and the event `detail` name them: `restored a/b/c (created a/b)`.
 - If the original path exists, the item is restored next to it as `<name>.restored-<first 8 chars of item_id>`:
   `restored src/foo.ts → src/foo.ts.restored-7f3a9c1e (original path exists)`
